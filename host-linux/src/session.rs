@@ -212,6 +212,7 @@ impl Session {
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline && !term.load(Ordering::Relaxed) {
             if let Ok(mut sock) = TcpStream::connect(("127.0.0.1", self.video_port)) {
+                let _ = sock.set_nodelay(true);
                 let _ = sock.set_read_timeout(Some(Duration::from_secs(4)));
                 let _ = sock.set_write_timeout(Some(Duration::from_secs(4)));
                 match auth::handshake(&mut sock, auth::token()) {
@@ -232,6 +233,7 @@ impl Session {
     fn connect_audio(&self) -> Result<AudioSession> {
         let mut sock = TcpStream::connect(("127.0.0.1", self.audio_port))
             .context("Failed to connect to audio port")?;
+        let _ = sock.set_nodelay(true);
         let _ = sock.set_read_timeout(Some(Duration::from_secs(4)));
         let _ = sock.set_write_timeout(Some(Duration::from_secs(4)));
         auth::handshake(&mut sock, auth::token())

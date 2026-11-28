@@ -54,7 +54,7 @@ impl VideoEncoder {
             ])
         } else {
             choose_encoder(&[
-                ("vah264enc", "bitrate=25000,key-int-max=60", "video/x-h264,stream-format=byte-stream,alignment=au"),
+                ("vah264enc", "bitrate=25000,key-int-max=60,target-usage=7,cpb-size=1000,b-frames=0", "video/x-h264,stream-format=byte-stream,alignment=au"),
                 ("nvautogpuh264enc", "tune=ultra-low-latency,preset=p1,zerolatency=true,bitrate=25000", "video/x-h264,stream-format=byte-stream,alignment=au"),
                 ("x264enc", "tune=zerolatency,speed-preset=ultrafast,bitrate=25000,key-int-max=60", "video/x-h264,stream-format=byte-stream,alignment=au"),
             ])
@@ -68,10 +68,10 @@ impl VideoEncoder {
         // KWin delivers frames at its own max framerate (60); forcing a fixed
         // framerate through videorate makes pipewiresrc fail format negotiation.
         let pipeline = format!(
-            "pipewiresrc stream-properties=props,target.object={pw_serial} do-timestamp=true keepalive-time=100 \
+            "pipewiresrc stream-properties=props,target.object={pw_serial} do-timestamp=true keepalive-time=100 max-buffers=2 \
              ! videoconvert \
              ! {} {} ! {parser} config-interval=-1 ! {} \
-             ! fdsink",
+             ! fdsink sync=false",
             encoder.0,
             encoder.1.replace(',', " "),
             encoder.2,

@@ -14,7 +14,7 @@ struct KScreenOutput {
     enabled: Option<bool>,
 }
 #[derive(Debug, Deserialize)]
-struct KScreenPos { x: i32 }
+struct KScreenPos { x: i32, #[serde(default)] y: i32 }
 #[derive(Debug, Deserialize)]
 struct KScreenSize { width: i32 }
 #[derive(Debug, Deserialize)]
@@ -55,21 +55,41 @@ impl VirtualDisplay {
     }
 
     fn position_right(&self, width: u32, height: u32, refresh: f32) {
-        let mut right_edge = 0;
+        let mut outputs = Vec::new();
         if let Ok(output) = Command::new("kscreen-doctor").arg("-j").output() {
             if let Ok(config) = serde_json::from_slice::<KScreenConfig>(&output.stdout) {
-                for output in config.outputs {
-                    if output.name != self.name && output.enabled.unwrap_or(true) {
-                        if let (Some(pos), Some(size)) = (output.pos, output.size) {
-                            right_edge = right_edge.max(pos.x + size.width);
-                        }
-                    }
+                outputs = config.outputs;
+            }
+        }
+
+        // KWin drops a new virtual output at x=0 and shifts the real output right.
+        // Move the real outputs back so no dead gap is left on the left edge.
+        let others: Vec<&KScreenOutput> = outputs
+            .iter()
+            .filter(|o| o.name != self.name && o.enabled.unwrap_or(true) && o.pos.is_some() && o.size.is_some())
+            .collect();
+        let min_x = others.iter().filter_map(|o| o.pos.as_ref().map(|p| p.x)).min().unwrap_or(0);
+        let shift = min_x.max(0);
+        let right_edge = others
+            .iter()
+            .filter_map(|o| match (&o.pos, &o.size) {
+                (Some(pos), Some(size)) => Some(pos.x - shift + size.width),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+
+        let mut cmd = Command::new("kscreen-doctor");
+        if shift > 0 {
+            for output in &others {
+                if let Some(pos) = &output.pos {
+                    cmd.arg(format!("output.{}.position.{},{}", output.name, pos.x - shift, pos.y));
                 }
             }
         }
-        let mode = format!("output.{}.mode.{}x{}@{}", self.name, width, height, refresh.round() as u32);
-        let position = format!("output.{}.position.{right_edge},0", self.name);
-        match Command::new("kscreen-doctor").arg(mode).arg(position).output() {
+        cmd.arg(format!("output.{}.mode.{}x{}@{}", self.name, width, height, refresh.round() as u32));
+        cmd.arg(format!("output.{}.position.{right_edge},0", self.name));
+        match cmd.output() {
             Ok(out) if out.status.success() => info!("Positioned {} at x={right_edge}, mode {width}x{height}@{}", self.name, refresh.round()),
             Ok(out) => log::warn!("Could not configure virtual output: {}", String::from_utf8_lossy(&out.stderr).trim()),
             Err(e) => log::warn!("Could not run kscreen-doctor: {e}"),
