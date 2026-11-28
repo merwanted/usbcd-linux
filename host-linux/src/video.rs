@@ -54,7 +54,7 @@ impl VideoEncoder {
             ])
         } else {
             choose_encoder(&[
-                ("vah264enc", "bitrate=25000,key-int-max=60,target-usage=7,cpb-size=1000,b-frames=0", "video/x-h264,stream-format=byte-stream,alignment=au"),
+                ("vah264enc", "bitrate=25000,key-int-max=60,target-usage=7,cpb-size=500,b-frames=0,ref-frames=1", "video/x-h264,stream-format=byte-stream,alignment=au"),
                 ("nvautogpuh264enc", "tune=ultra-low-latency,preset=p1,zerolatency=true,bitrate=25000", "video/x-h264,stream-format=byte-stream,alignment=au"),
                 ("x264enc", "tune=zerolatency,speed-preset=ultrafast,bitrate=25000,key-int-max=60", "video/x-h264,stream-format=byte-stream,alignment=au"),
             ])
@@ -64,17 +64,21 @@ impl VideoEncoder {
 
         // KWin's screencast node is matched by its PipeWire object serial via target.object.
         // The serial goes in the stream-properties structure, so no spaces are allowed in that token.
+        // vah264enc already outputs Annex-B AUs; vapostproc converts BGRA on the GPU.
+        // Other encoders keep the CPU converter and h264parse/h265parse.
         let parser = if prefer_hevc { "h265parse" } else { "h264parse" };
-        // KWin delivers frames at its own max framerate (60); forcing a fixed
-        // framerate through videorate makes pipewiresrc fail format negotiation.
+        let (converter, tail) = if encoder.0 == "vah264enc" {
+            ("vapostproc ! video/x-raw,format=NV12".to_string(), String::new())
+        } else {
+            ("videoconvert".to_string(), format!("! {parser} config-interval=-1 ! {}", encoder.2))
+        };
         let pipeline = format!(
             "pipewiresrc stream-properties=props,target.object={pw_serial} do-timestamp=true keepalive-time=100 max-buffers=2 \
-             ! videoconvert \
-             ! {} {} ! {parser} config-interval=-1 ! {} \
+             ! {converter} \
+             ! {} {} {tail} \
              ! fdsink sync=false",
             encoder.0,
             encoder.1.replace(',', " "),
-            encoder.2,
         );
 
         let mut child = Command::new("gst-launch-1.0")
