@@ -137,9 +137,10 @@ pub fn node_serial(node_id: u32) -> Result<u32> {
     let text = String::from_utf8_lossy(&output.stdout);
     text.lines()
         .find_map(|line| {
-            line.trim()
-                .strip_prefix("object.serial = \"")
-                .and_then(|value| value.trim_end_matches('"').parse().ok())
+            // pw-cli marks changed properties with a leading '*' and tabs.
+            let (_, rest) = line.split_once("object.serial = \"")?;
+            let (value, _) = rest.split_once('"')?;
+            value.parse().ok()
         })
         .with_context(|| format!("PipeWire node {node_id} has no object.serial"))
 }
