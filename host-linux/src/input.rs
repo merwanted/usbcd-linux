@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use evdev::uinput::VirtualDevice;
 use evdev::{
     AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode, PropType,
-    SynchronizationCode, UinputAbsSetup,
+    UinputAbsSetup,
 };
 use log::{debug, error, info};
 
@@ -137,8 +137,7 @@ impl InputManager {
             evs.push(InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_PRESSURE.0, 0));
         }
 
-        evs.push(InputEvent::new(EventType::SYNCHRONIZATION.0, SynchronizationCode::SYN_REPORT.0, 0));
-
+        // VirtualDevice::emit automatically appends SYN_REPORT.
         if let Err(e) = self.pen_device.emit(&evs) {
             error!("Failed to emit pen events: {e}");
         }
@@ -183,8 +182,8 @@ impl InputManager {
 
         let any_active = self.active_touches.iter().any(|&v| v);
         evs.push(InputEvent::new(EventType::KEY.0, KeyCode::BTN_TOUCH.0, if any_active { 1 } else { 0 }));
-        evs.push(InputEvent::new(EventType::SYNCHRONIZATION.0, SynchronizationCode::SYN_REPORT.0, 0));
 
+        // VirtualDevice::emit automatically appends SYN_REPORT.
         if let Err(e) = self.touch_device.emit(&evs) {
             error!("Failed to emit touch events: {e}");
         }

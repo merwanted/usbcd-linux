@@ -25,6 +25,8 @@ usbcd.toml
 
 # ── Erzeugt beim Bauen: kommt in GitHub-Releases, nicht ins Repo ─────────
 host/target/
+host-linux/target/
+graphify-out/
 android/.gradle/
 android/.kotlin/
 android/build/

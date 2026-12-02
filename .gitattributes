@@ -19,3 +19,4 @@ gradlew text eol=lf
 *.exe  binary
 *.dll  binary
 *.apk  binary
+graphify-out/graph.json merge=graphify

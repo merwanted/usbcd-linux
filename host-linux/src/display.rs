@@ -54,7 +54,49 @@ impl VirtualDisplay {
             .unwrap_or(false)
     }
 
+    fn has_mode(&self, width: u32, height: u32, refresh_hz: u32) -> bool {
+        let Ok(out) = Command::new("kscreen-doctor").arg("-o").output() else {
+            return false;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        // Check only within the section for `self.name`
+        let mut in_self = false;
+        let prefix = format!("{width}x{height}@");
+        for line in text.lines() {
+            if line.starts_with("Output:") {
+                in_self = line.contains(&self.name);
+                continue;
+            }
+            if in_self && line.trim_start().starts_with("Modes:") {
+                for token in line.split_whitespace() {
+                    if let Some((_, mode_str)) = token.split_once(':') {
+                        let clean = mode_str.trim_end_matches(['*', '!']);
+                        if let Some(rate_str) = clean.strip_prefix(&prefix) {
+                            if let Ok(rate) = rate_str.parse::<f32>() {
+                                if (rate.round() as u32) == refresh_hz {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn position_right(&self, width: u32, height: u32, refresh: f32) {
+        let target_hz = refresh.round() as u32;
+        if target_hz > 60 && !self.has_mode(width, height, target_hz) {
+            let mhz = target_hz * 1000;
+            let add_arg = format!("output.{}.addCustomMode.{width}.{height}.{mhz}.reduced", self.name);
+            if let Ok(out) = Command::new("kscreen-doctor").arg(&add_arg).output() {
+                if out.status.success() {
+                    info!("Added {target_hz} Hz custom mode on {}", self.name);
+                }
+            }
+        }
+
         let mut outputs = Vec::new();
         if let Ok(output) = Command::new("kscreen-doctor").arg("-j").output() {
             if let Ok(config) = serde_json::from_slice::<KScreenConfig>(&output.stdout) {
@@ -79,20 +121,28 @@ impl VirtualDisplay {
             .max()
             .unwrap_or(0);
 
-        let mut cmd = Command::new("kscreen-doctor");
-        if shift > 0 {
-            for output in &others {
-                if let Some(pos) = &output.pos {
-                    cmd.arg(format!("output.{}.position.{},{}", output.name, pos.x - shift, pos.y));
+        let apply_mode = |hz: u32| -> bool {
+            let mut cmd = Command::new("kscreen-doctor");
+            if shift > 0 {
+                for output in &others {
+                    if let Some(pos) = &output.pos {
+                        cmd.arg(format!("output.{}.position.{},{}", output.name, pos.x - shift, pos.y));
+                    }
                 }
             }
-        }
-        cmd.arg(format!("output.{}.mode.{}x{}@{}", self.name, width, height, refresh.round() as u32));
-        cmd.arg(format!("output.{}.position.{right_edge},0", self.name));
-        match cmd.output() {
-            Ok(out) if out.status.success() => info!("Positioned {} at x={right_edge}, mode {width}x{height}@{}", self.name, refresh.round()),
-            Ok(out) => log::warn!("Could not configure virtual output: {}", String::from_utf8_lossy(&out.stderr).trim()),
-            Err(e) => log::warn!("Could not run kscreen-doctor: {e}"),
+            cmd.arg(format!("output.{}.mode.{}x{}@{}", self.name, width, height, hz));
+            cmd.arg(format!("output.{}.position.{right_edge},0", self.name));
+            match cmd.output() {
+                Ok(out) if out.status.success() => {
+                    info!("Positioned {} at x={right_edge}, mode {width}x{height}@{hz}", self.name, );
+                    true
+                }
+                _ => false,
+            }
+        };
+
+        if !apply_mode(target_hz) && target_hz != 60 && !apply_mode(60) {
+            log::warn!("Could not configure mode/position on {}", self.name);
         }
     }
 }

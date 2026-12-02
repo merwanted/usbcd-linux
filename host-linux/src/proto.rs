@@ -1,6 +1,55 @@
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::os::fd::AsRawFd;
+
+extern "C" {
+    fn setsockopt(
+        socket: i32,
+        level: i32,
+        name: i32,
+        value: *const core::ffi::c_void,
+        option_len: u32,
+    ) -> i32;
+}
+
+/// Disable delayed ACKs (`TCP_QUICKACK`), Nagle (`TCP_NODELAY`), and bufferbloat (`SO_SNDBUF`)
+/// so frames never queue up inside kernel TCP buffers.
+pub fn set_low_latency_socket(sock: &TcpStream) {
+    let _ = sock.set_nodelay(true);
+    enable_quickack(sock);
+    const SOL_SOCKET: i32 = 1;
+    const SO_SNDBUF: i32 = 7;
+    let sndbuf: i32 = 131_072;
+    unsafe {
+        let _ = setsockopt(
+            sock.as_raw_fd(),
+            SOL_SOCKET,
+            SO_SNDBUF,
+            (&sndbuf as *const i32).cast(),
+            core::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+#[inline]
+pub fn enable_quickack(sock: &TcpStream) {
+    const IPPROTO_TCP: i32 = 6;
+    const TCP_QUICKACK: i32 = 12;
+    let one: i32 = 1;
+    unsafe {
+        let _ = setsockopt(
+            sock.as_raw_fd(),
+            IPPROTO_TCP,
+            TCP_QUICKACK,
+            (&one as *const i32).cast(),
+            core::mem::size_of::<i32>() as u32,
+        );
+    }
+}
 
 pub const T_HELLO: u8 = 0x01;
 pub const T_CONFIG: u8 = 0x02;
@@ -36,18 +85,23 @@ pub fn write_frame(w: &mut impl Write, t: u8, payload: &[u8]) -> io::Result<()> 
     w.write_all(&v)
 }
 
-pub fn write_video(w: &mut impl Write, flags: u8, pts_us: u64, data: &[u8]) -> io::Result<()> {
+pub fn append_video_packet(buf: &mut Vec<u8>, flags: u8, pts_us: u64, data: &[u8]) {
     let len = 9 + data.len();
-    let mut v = Vec::with_capacity(5 + len);
-    v.push(T_VIDEO);
-    v.extend_from_slice(&(len as u32).to_be_bytes());
-    v.push(flags);
-    v.extend_from_slice(&pts_us.to_be_bytes());
-    v.extend_from_slice(data);
+    buf.reserve(5 + len);
+    buf.push(T_VIDEO);
+    buf.extend_from_slice(&(len as u32).to_be_bytes());
+    buf.push(flags);
+    buf.extend_from_slice(&pts_us.to_be_bytes());
+    buf.extend_from_slice(data);
+}
+
+pub fn write_video(w: &mut impl Write, flags: u8, pts_us: u64, data: &[u8]) -> io::Result<()> {
+    let mut v = Vec::with_capacity(14 + data.len());
+    append_video_packet(&mut v, flags, pts_us, data);
     w.write_all(&v)
 }
 
-pub fn read_frame_max(r: &mut impl Read, max: usize) -> io::Result<(u8, Vec<u8>)> {
+pub fn read_frame_into(r: &mut impl Read, buf: &mut Vec<u8>, max: usize) -> io::Result<u8> {
     let mut h = [0u8; 5];
     r.read_exact(&mut h)?;
     let len = u32::from_be_bytes([h[1], h[2], h[3], h[4]]) as usize;
@@ -57,9 +111,15 @@ pub fn read_frame_max(r: &mut impl Read, max: usize) -> io::Result<(u8, Vec<u8>)
             format!("Frame too large: {len} > {max}"),
         ));
     }
-    let mut p = vec![0u8; len];
-    r.read_exact(&mut p)?;
-    Ok((h[0], p))
+    buf.resize(len, 0);
+    r.read_exact(buf)?;
+    Ok(h[0])
+}
+
+pub fn read_frame_max(r: &mut impl Read, max: usize) -> io::Result<(u8, Vec<u8>)> {
+    let mut p = Vec::new();
+    let t = read_frame_into(r, &mut p, max)?;
+    Ok((t, p))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

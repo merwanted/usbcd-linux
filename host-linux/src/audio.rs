@@ -45,13 +45,14 @@ impl AudioSession {
         let running = Arc::new(AtomicBool::new(true));
         let r_clone = running.clone();
 
-        // Spawn parec process to capture audio
+        // Spawn parec process with explicit 10ms low-latency buffer
         let thread_handle = thread::spawn(move || {
             let cmd = Command::new("parec")
                 .arg("--device=USBCD_Speakers.monitor")
                 .arg("--format=s16le")
                 .arg("--rate=48000")
                 .arg("--channels=2")
+                .arg("--latency-msec=10")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn();
@@ -65,7 +66,7 @@ impl AudioSession {
             };
 
             let mut stdout = child.stdout.take().expect("Child stdout");
-            let mut buf = [0u8; 4096];
+            let mut buf = [0u8; 1920]; // 10ms @ 48kHz stereo s16le
 
             while r_clone.load(Ordering::Relaxed) {
                 match stdout.read(&mut buf) {
