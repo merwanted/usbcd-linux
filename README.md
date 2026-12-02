@@ -2,58 +2,60 @@
   <img src="installer/USBCD-logo.png" width="120" height="120" alt="usbcd-linux logo">
 </p>
 
-# usbcd-linux — Android Tableti USB-C ile 120 Hz İkinci Monitör Olarak Kullanın (Linux / KDE Plasma 6 Wayland)
+# usbcd-linux — Turn an Android Tablet into a 120 Hz Second Monitor over USB-C (Linux / KDE Plasma 6 Wayland)
 
-*English version: [README.en.md](README.en.md) · Original Windows upstream docs: [README.de.md](README.de.md)*
+*Türkçe dokümantasyon: [README.tr.md](README.tr.md) · Original German Windows docs: [README.de.md](README.de.md)*
 
-**usbcd-linux**, bir Android tableti yalnızca bir USB-C kablosu (ADB) üzerinden **KDE Plasma 6 (Wayland)** altında çalışan gerçek bir **sanal ikinci monitöre** dönüştürür. Wi-Fi gerektirmez, VNC/KRFB kullanmaz; görüntüyü doğrudan KWin `zkde_screencast_unstable_v1` protokolünden **DMA-BUF / PipeWire** üzerinden sıfır-kopya yakalar, ekran kartında (NVIDIA NVENC, Intel VA-API / VDENC veya AMD VA-API) donanımsal olarak kodlar ve USB üzerinden ultra düşük gecikmeyle tablete aktarır.
+**usbcd-linux** turns an Android tablet connected via a standard USB-C cable (ADB) into a native **virtual second monitor** on **KDE Plasma 6 (Wayland)**. No Wi-Fi, no VNC/KRFB: frames are captured directly from KWin's `zkde_screencast_unstable_v1` protocol via zero-copy **DMA-BUF / PipeWire**, hardware-encoded on your GPU (NVIDIA NVENC, Intel VA-API / VDENC, or AMD VA-API), and streamed over USB with ultra-low latency.
 
-İsteğe bağlı olarak tabletin **hoparlörlerini** PipeWire ses çıkışı olarak ve **dokunmatik ekranı + basınç/eğim destekli kalemini (Stylus)** Linux `/dev/uinput` çizim tableti olarak da kullanabilirsiniz.
-
----
-
-## Öne Çıkan Özellikler
-
-- **Gerçek Wayland Sanal Ekran (`Virtual-USBCD`):** KWin screencast protokolü ve `kscreen-doctor` ile ana ekranın sağına otomatik yerleşir, **60 / 90 / 120 Hz** özel yenileme hızlarını destekler.
-- **Ultra Düşük Gecikme Mimarisi:**
-  - `gdppay` çerçeveleme ile kodlanan her kare bir sonraki kareyi beklemeden anında USB'ye basılır.
-  - H.264/HEVC **SPS bit-akışı yaması** (`max_dec_frame_buffering=1` / `SpsMaxLatencyPictures=0`) ve Qualcomm Venus **Turbo saat kilidi** ile donanım dekoder gecikmesi minimize edilir.
-  - Linux soketlerinde `TCP_NODELAY`, `TCP_QUICKACK` ve `SO_SNDBUF` tampon sınırı ile kuyruk birikmesi (bufferbloat) engellenir.
-- **Tüm Ekran Kartlarıyla Uyumlu:** NVIDIA (NVENC), Intel + NVIDIA Hibrit Laptoplar (Optimus), Intel UHD / Iris Xe / Arc (VA-API & sabit donanım bloğu VDENC), AMD Radeon (Mesa VA-API) ve CPU (`x264`) desteği.
-- **Saf Ekran Modu (Varsayılan):** Maksimum performans için varsayılan olarak yalnızca ekran yansıtır; ses (`USBCD_AUDIO=1`) ve kalem/dokunmatik (`USBCD_INPUT=1`) tek parametreyle açılabilir.
-- **Güvenli Bağlantı:** Her oturumda rastgele üretilen anahtarla PC ↔ Tablet arasında karşılıklı **HMAC-SHA256** doğrulaması yapılır; internet bağlantısı gerekmez.
+Optionally, you can also enable **PipeWire virtual speakers** (`USBCD_AUDIO=1`) and **multi-touch + pressure/tilt stylus input** via Linux `/dev/uinput` (`USBCD_INPUT=1`).
 
 ---
 
-## 1. Gereksinimler ve Kurulum
+## Key Features
 
-### Sistem Gereksinimleri
-- **Masaüstü Ortamı:** KDE Plasma 6 (Wayland oturumu)
-- **Derleme:** Rust (`rustup` / `cargo`)
-- **Tablet:** Android 8.0+ tablet ve veri destekli USB-C kablosu
+- **Native Wayland Virtual Display (`Virtual-USBCD`):** Automatically created via KWin's screencast protocol and positioned to the right of your primary monitor via `kscreen-doctor`, supporting **60 / 90 / 120 Hz** custom refresh rates in the tablet's native aspect ratio.
+- **Ultra-Low-Latency Architecture:**
+  - `gdppay` Access-Unit framing dispatches every encoded frame over USB immediately without waiting for the next frame.
+  - Bit-level H.264 and HEVC **SPS bitstream patching** (`max_dec_frame_buffering=1` / `SpsMaxLatencyPictures=0`) and Qualcomm Venus **Turbo clock locking** minimize hardware decode delay.
+  - Linux TCP sockets configured with `TCP_NODELAY`, `TCP_QUICKACK`, and `SO_SNDBUF` clamping eliminate bufferbloat.
+- **Multi-GPU Hardware Encoding:** Full support for NVIDIA (NVENC), Intel + NVIDIA Hybrid Laptops (Optimus), Intel UHD / Iris Xe / Arc (VA-API & dedicated fixed-function VDENC ASIC), AMD Radeon (Mesa VA-API), and multi-threaded CPU (`x264`) fallback.
+- **Pure Display Mode by Default:** Audio and stylus/touch forwarding stay off by default for maximum streaming performance and can be enabled anytime via environment variables.
+- **Mutual HMAC-SHA256 Authentication:** Ephemeral per-session secret exchanged over local ADB; zero internet traffic, zero telemetry.
 
-### Dağıtıma Göre Paket Kurulumu
+---
+
+## 1. Requirements & Installation
+
+### System Requirements
+- **Desktop Environment:** KDE Plasma 6 (Wayland session)
+- **Toolchain:** Rust (`rustup` / `cargo`)
+- **Device:** Android 8.0+ tablet with a data-capable USB-C cable
+
+### Package Installation by Distribution
 
 #### Arch Linux / CachyOS / EndeavourOS / Manjaro
 ```bash
-sudo pacman -S rust android-tools pipewire kscreen \
-  gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly
+sudo pacman -S rust android-tools pipewire libpulse kscreen \
+  gstreamer gst-plugin-pipewire gst-plugin-va \
+  gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly
 ```
-Ekran kartınıza göre donanım kodlayıcı sürücüsünü de kurun:
-- **Intel GPU (8. nesil ve üzeri UHD / Iris Xe / Arc):** `sudo pacman -S intel-media-driver libva-utils`
-- **AMD Radeon GPU:** `sudo pacman -S mesa libva-mesa-driver`
-- **NVIDIA GPU (veya Intel+NVIDIA Hibrit):** `sudo pacman -S nvidia-utils cuda` *(hibrit laptoplarda `intel-media-driver` da kurulu olmalıdır)*
+Install your GPU's hardware media driver:
+- **Intel GPU (UHD / Iris Xe / Arc):** `sudo pacman -S intel-media-driver`
+- **AMD Radeon GPU / APU:** `sudo pacman -S mesa libva-mesa-driver`
+- **NVIDIA GPU (or Intel+NVIDIA Hybrid):** `sudo pacman -S nvidia-utils cuda` *(keep `intel-media-driver` installed on hybrid laptops for zero-copy DMA-BUF capture)*
 
 #### Fedora (KDE Spin)
 ```bash
-sudo dnf install cargo rust android-tools pipewire kscreen \
-  gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
+sudo dnf install cargo rust android-tools pipewire pulseaudio-utils kscreen \
+  gstreamer1 gstreamer1-pipewire gstreamer1-vaapi \
+  gstreamer1-plugins-base gstreamer1-plugins-good \
   gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free libva-intel-media-driver
 ```
 
 #### Ubuntu / Debian / KDE Neon
 ```bash
-sudo apt install cargo rustc adb pipewire kscreen pulseaudio-utils \
+sudo apt install cargo rustc adb pipewire pulseaudio-utils kscreen \
   gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-vaapi \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly intel-media-va-driver
@@ -61,127 +63,112 @@ sudo apt install cargo rustc adb pipewire kscreen pulseaudio-utils \
 
 ---
 
-## 2. Tablet Hazırlığı (Tek Seferlik)
+## 2. Tablet Setup (One-Time)
 
-1. Tablette **Ayarlar → Tablet Hakkında → Derleme Numarası (Build Number)** üzerine **7 kez** dokunarak Geliştirici Seçeneklerini açın.
-2. **Geliştirici Seçenekleri → USB Hata Ayıklama (USB Debugging)** seçeneğini aktif edin.
-3. *(Samsung One UI 6+ kullanıyorsanız)* **Ayarlar → Güvenlik ve Gizlilik → Otomatik Engelleyici (Auto Blocker)** özelliğini kapatın.
-4. Tableti USB-C kablosuyla bilgisayara bağlayın ve tablet ekranına gelen izne **"Bu bilgisayara her zaman izin ver"** diyerek onaylayın (`adb devices` yazdığınızda cihaz `device` olarak görünmelidir).
-5. `release-apk/USBCD.apk` dosyası mevcutsa ilk çalıştırmada tablete otomatik kurulur (yoksa `android/` klasörünü Android Studio ile açıp bir kez tablete yükleyebilirsiniz).
+1. Open **Settings → About tablet** and tap **Build number** 7 times to unlock Developer options.
+2. Enable **Developer options → USB debugging**.
+3. *(Samsung One UI 6+ devices)* Turn off **Settings → Security and privacy → Auto Blocker** (it blocks USB ADB commands while active).
+4. Connect your tablet via USB-C and accept the prompt with **"Always allow from this computer"** (`adb devices` should list your tablet as `device`).
+5. If `release-apk/USBCD.apk` is present, `usbcd-linux` installs it automatically on first connect (otherwise build/install once from the `android/` directory using Android Studio).
 
 ---
 
-## 3. Hızlı Başlangıç
+## 3. Quick Start
 
-Depoyu klonlayıp çalıştırma betiğini başlatın:
+Clone the repository and run the launch script:
 
 ```bash
-git clone https://github.com/<kullanici-adin>/usbcd-linux.git
+git clone https://github.com/merwanted/usbcd-linux.git
 cd usbcd-linux
 ./run-linux.sh
 ```
 
-Betik `host-linux` projesini `release` modunda derler, tableti ADB üzerinden algılar, KWin sanal ekranını ana ekranınızın **sağına** ekler ve yayını başlatır. Durdurmak için terminalde `Ctrl+C` yapmanız yeterlidir; sanal ekran otomatik kaldırılır.
+`run-linux.sh` compiles `host-linux` in optimized LTO `release` mode, detects your tablet over ADB, attaches `Virtual-USBCD` to the **right** of your main display, and starts streaming. Press `Ctrl+C` to exit cleanly; the virtual monitor and port forwards are removed automatically.
 
 ---
 
-## 4. Ekran Kartlarına (GPU) Göre Ayarlar ve Komutlar
+## 4. GPU-Specific Settings & Commands (`USBCD_ENCODER`)
 
-`usbcd-linux` varsayılan olarak (`USBCD_ENCODER=auto`) sistemdeki en hızlı donanım kodlayıcısını otomatik seçer. Ekran kartınıza özel modları `USBCD_ENCODER` ortam değişkeni ile doğrudan belirleyebilirsiniz:
+By default (`USBCD_ENCODER=auto`), `usbcd-linux` automatically selects the fastest available hardware encoder. You can explicitly target a specific GPU backend using `USBCD_ENCODER`:
 
-| Ekran Kartı (GPU) Tipi | Kullanılan GStreamer Hattı | Çalıştırma Komutu |
+| GPU Configuration | GStreamer Pipeline | Command |
 |---|---|---|
-| **Otomatik (Önerilen)** | `NVENC` → `Intel VDENC` → `VA-API` → `x264` sırasıyla dener | `./run-linux.sh` |
-| **Intel + NVIDIA Hibrit Laptop (Optimus)** *(ör. Intel UHD/Iris + RTX 3050/4060)* | KWin `DMABuf` → Intel `vapostproc` → `cudaupload` → **NVIDIA `nvautogpuh265enc` / `nvautogpuh264enc`** *(3D iGPU'yu yormaz, lekesiz aktarım)* | `USBCD_ENCODER=nvidia ./run-linux.sh` |
-| **Harici / Masaüstü NVIDIA (GTX / RTX)** | Doğrudan **NVIDIA NVENC** (`ultra-low-latency`, `p1`, `zerolatency`) | `USBCD_ENCODER=nvidia ./run-linux.sh` |
-| **Intel Dahili veya Arc GPU** *(UHD, Iris Xe, Arc)* | **Intel VDENC** (`vah265lpenc` sabit donanım ASIC bloğu, %0 3D GPU yükü) veya `vah265enc` / `vah264enc` sıfır-kopya `VAMemory` | `USBCD_ENCODER=intel ./run-linux.sh` |
-| **AMD Radeon (RX Serisi & Ryzen APU)** | **Mesa VA-API** (`vah265enc` / `vah264enc`, sıfır-kopya `VAMemory`) | `USBCD_ENCODER=amd ./run-linux.sh` |
-| **Donanım Kodlayıcısız / Sadece CPU** | Çok çekirdekli **x264** (`tune=zerolatency`, `ultrafast`, `sliced-threads`) | `USBCD_ENCODER=software ./run-linux.sh` |
+| **Auto (Recommended)** | Probes `NVENC` → `Intel VDENC` → `VA-API` → `x264` in order | `./run-linux.sh` |
+| **Intel + NVIDIA Hybrid (Optimus)** *(e.g. Intel UHD/Iris + RTX 3050/4060)* | KWin `DMABuf` → Intel `vapostproc` → `cudaupload` → **NVIDIA NVENC** *(artifact-free surface isolation, offloads 3D iGPU)* | `USBCD_ENCODER=nvidia ./run-linux.sh` |
+| **Dedicated Desktop / dGPU NVIDIA (GTX / RTX)** | Direct **NVIDIA NVENC** (`ultra-low-latency`, `preset=p1`, `zerolatency`) | `USBCD_ENCODER=nvidia ./run-linux.sh` |
+| **Intel Integrated / Arc GPU** *(UHD, Iris Xe, Arc)* | **Intel VDENC** (`vah265lpenc` fixed-function ASIC, 0% 3D EU load) or zero-copy `VAMemory` VA-API | `USBCD_ENCODER=intel ./run-linux.sh` |
+| **AMD Radeon (RX Series & Ryzen APU)** | **Mesa VA-API** (`vah265enc` / `vah264enc`, zero-copy `VAMemory`) | `USBCD_ENCODER=amd ./run-linux.sh` |
+| **CPU Fallback (No HW Encoder)** | Multi-threaded **x264** (`tune=zerolatency`, `ultrafast`, `sliced-threads`) | `USBCD_ENCODER=software ./run-linux.sh` |
 
-### Ekran Kartına Göre İpuçları
-
-#### A) Intel + NVIDIA Hibrit Laptoplar (Optimus)
-Wayland oturumu (KWin) genellikle dahili Intel GPU üzerinde çalışır.
-- **Kodlama yükünü RTX ekran kartına yıkmak için (Varsayılan):**
+### GPU Tips
+- **Intel + NVIDIA Hybrid Laptops:** KWin Wayland typically composites on the integrated Intel GPU. `USBCD_ENCODER=nvidia` captures via zero-copy Intel `DMABuf` and offloads encoding onto the discrete RTX GPU. To keep the NVIDIA dGPU asleep on battery power, run `USBCD_ENCODER=intel ./run-linux.sh`.
+- **Entry-Level Integrated GPUs (e.g. 16-EU Intel UHD GT1):** For heavy full-screen desktop blur animations such as KDE Overview (`Super+W`), running at `1600x960 @ 90 Hz` keeps compositor load light:
   ```bash
-  USBCD_ENCODER=nvidia ./run-linux.sh
+  USBCD_ENCODER=intel USBCD_RES=1600x960 USBCD_FPS=90 ./run-linux.sh
   ```
-  *(Bu modda görüntü Intel'den sıfır-kopya `DMABuf` olarak alınıp `cudaupload` üzerinden RTX NVENC'e aktarılır; KDE masaüstü efektleri akıcı kalır.)*
-- **NVIDIA kartı uyku modunda tutmak / pil tasarrufu için sadece Intel VDENC kullanmak isterseniz:**
-  ```bash
-  USBCD_ENCODER=intel ./run-linux.sh
-  ```
-
-#### B) Sadece Intel UHD / Iris Xe Ekran Kartlı Laptoplar
-16–32 çekirdekli giriş seviyesi Intel UHD iGPU'larda KDE Genel Bakış (`Super+W`) gibi ağır masaüstü bulanıklık efektlerinde tam akıcılık için 90 Hz veya `1600x960` çözünürlük kullanabilirsiniz:
-```bash
-USBCD_ENCODER=intel USBCD_RES=1600x960 USBCD_FPS=90 ./run-linux.sh
-```
-
-#### C) AMD Radeon GPU / APU Sistemler
-Mesa `libgstva` sürücüsü üzerinden H.265 (veya tabletiniz H.264 tercih ediyorsa `USBCD_CODEC=avc`) ile sıfır-kopya çalışır:
-```bash
-USBCD_ENCODER=amd ./run-linux.sh
-```
+- **AMD Radeon Systems:** Powered by Mesa `gst-plugin-va` (`USBCD_ENCODER=amd ./run-linux.sh`).
 
 ---
 
-## 5. Tüm Ortam Değişkenleri ve Parametreler
+## 5. Environment Variables Reference
 
-İstediğiniz parametreleri komutun başına ekleyerek davranışı özelleştirebilirsiniz:
-
-| Değişken | Varsayılan | Açıklama ve Seçenekler |
+| Variable | Default | Description & Options |
 |---|---|---|
-| `USBCD_ENCODER` | `auto` | Kodlayıcı seçimi: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
-| `USBCD_CODEC` | `auto` | Video kodeği: `auto` (destekleniyorsa HEVC tercih eder), `hevc` (`h265`), `avc` (`h264`) |
-| `USBCD_RES` | *(otomatik)* | Çözünürlük (tabletin doğal en-boy oranında seçilir). Örn: `1856x1120`, `1600x960`, `1280x768` |
-| `USBCD_FPS` | *(tablet Hz)* | Sanal ekran yenileme hızı (`30`–`120`). Örn: `120`, `90`, `60` |
-| `USBCD_BITRATE_KBPS` | `10000` | Hedef video veri hızı (kbps). Düşük gecikme için `5000`–`10000`, ekstra keskin metinler için `25000`–`35000` |
-| `USBCD_STATS` | `0` | `1` yapıldığında tabletin sol üst köşesinde canlı **FPS, Mbit/s, decode ms ve USB ms** kutusunu açar |
-| `USBCD_AUDIO` | `0` | `1` yapıldığında PipeWire üzerinde **"USBCD Tablet Speakers"** sanal hoparlörünü açar ve sesi tablete iletir |
-| `USBCD_INPUT` | `0` | `1` yapıldığında `/dev/uinput` üzerinden **dokunmatik ekran + basınç/eğim destekli kalem (Stylus)** girişini açar |
-| `RUST_LOG` | `info` | Log detayı: `debug`, `info`, `warn`, `error` |
+| `USBCD_ENCODER` | `auto` | Encoder backend: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
+| `USBCD_CODEC` | `auto` | Video codec: `auto` (prefers HEVC when supported), `hevc` (`h265`), `avc` (`h264`) |
+| `USBCD_RES` | *(auto)* | Stream resolution in native aspect ratio, e.g. `1856x1120`, `1600x960`, `1280x768` |
+| `USBCD_FPS` | *(panel Hz)* | Virtual output refresh rate (`30`–`120`), e.g. `120`, `90`, `60` |
+| `USBCD_BITRATE_KBPS` | `10000` | Target video bitrate in kbps (`5000`–`10000` for lowest latency, `25000`–`35000` for sharpest text) |
+| `USBCD_STATS` | `0` | Set `1` to display live **FPS, Mbit/s, decode ms, and USB RTT** on the tablet |
+| `USBCD_AUDIO` | `0` | Set `1` to create `"USBCD Tablet Speakers"` in PipeWire and stream uncompressed PCM audio |
+| `USBCD_INPUT` | `0` | Set `1` to enable `/dev/uinput` **stylus (pressure + tilt) and multi-touch** forwarding |
+| `RUST_LOG` | `info` | Log verbosity: `debug`, `info`, `warn`, `error` |
 
 ---
 
-## 6. Sık Kullanılan Hazır Komut Örnekleri
+## 6. Common Command Examples
 
-**1. Canlı Gecikme ve FPS Göstergesi Açık Çalıştırma:**
 ```bash
+# Run with live latency (decode ms / USB RTT) and FPS overlay on the tablet
 USBCD_STATS=1 ./run-linux.sh
-```
 
-**2. Tasarım / Kodlama İçin Ekstra Keskin Görüntü (25 Mbit/s):**
-```bash
+# Extra-sharp text mode for coding & design work (25 Mbit/s)
 USBCD_BITRATE_KBPS=25000 ./run-linux.sh
-```
 
-**3. Tam Özellikli Mod (Ekran + Ses + Basınç Hassasiyetli Kalem & Dokunmatik):**
-```bash
+# Full feature mode: Display + PipeWire Audio + Pressure/Tilt Stylus & Multi-Touch
 USBCD_AUDIO=1 USBCD_INPUT=1 ./run-linux.sh
-```
-*(Not: `USBCD_INPUT=1` için kullanıcınızın `/dev/uinput` yazma izni olmalı; gerekirse `input` grubuna ekleyin veya bir udev kuralı tanımlayın.)*
 
-**4. NVIDIA H.264 Düşük Paket Boyutu Modu:**
-```bash
+# NVIDIA H.264 low-packet-size mode
 USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
 ```
 
 ---
 
-## 7. Proje Yapısı
+## 7. Troubleshooting
+
+- **`adb devices` shows `unauthorized`:** Unlock your tablet screen and accept the USB debugging prompt with *"Always allow from this computer"*.
+- **`no element "pipewiresrc"` or `no element "vapostproc"`:** Make sure `gst-plugin-pipewire` and `gst-plugin-va` are installed (`gst-inspect-1.0 pipewiresrc`).
+- **Stylus/touch doesn't move cursor when `USBCD_INPUT=1` (`Permission denied` on `/dev/uinput`):** Add your user to the `input` group and re-login:
+  ```bash
+  sudo usermod -aG input $USER
+  ```
+- **No hardware encoder found:** Test connectivity first with `USBCD_ENCODER=software ./run-linux.sh`.
+
+---
+
+## 8. Project Structure
 
 ```text
-host-linux/   Linux (KDE Plasma 6 / Wayland) Rust istemcisi (KWin screencast, PipeWire, GStreamer, uinput)
-android/      Android tablet uygulaması (Kotlin, sıfır üçüncü parti bağımlılık, düşük gecikmeli MediaCodec)
-host/         Orijinal Windows 11 Rust istemcisi (referans)
-run-linux.sh  Linux istemcisini derleyip başlatan yardımcı betik
+host-linux/   Linux (KDE Plasma 6 / Wayland) Rust host (KWin screencast, PipeWire, GStreamer, uinput)
+android/      Android tablet app (Kotlin, zero third-party dependencies, low-latency MediaCodec)
+host/         Original Windows 11 Rust host (reference implementation)
+run-linux.sh  Helper script to build and launch the Linux host
 ```
 
 ---
 
-## 8. Kaynak ve Lisans (Credits & License)
+## 9. Credits & License
 
-Bu proje, **Samuel E. Ramirez** tarafından geliştirilen açık kaynaklı [USBCD](https://github.com/samuelgoestomars2607/USBCD) projesini temel alır ve Linux (KDE Plasma 6 / Wayland) ortamı için geliştirilmiş `usbcd-linux` uyarlamasını içerir.
+Based on the open-source [USBCD](https://github.com/samuelgoestomars2607/USBCD) project by **Samuel E. Ramirez**, extended with the Linux (KDE Plasma 6 / Wayland) host implementation (`usbcd-linux`).
 
-**GNU General Public License v3.0 veya sonraki sürümleri ([LICENSE](LICENSE))** altında özgür yazılım olarak sunulmaktadır. Üçüncü parti bileşen bildirimleri için [installer/THIRD-PARTY.txt](installer/THIRD-PARTY.txt) dosyasına bakabilirsiniz.
+Distributed as free software under the **GNU General Public License v3.0 or later ([LICENSE](LICENSE))**. See [installer/THIRD-PARTY.txt](installer/THIRD-PARTY.txt) for third-party component notices.
