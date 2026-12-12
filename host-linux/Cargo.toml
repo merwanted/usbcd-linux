@@ -6,6 +6,10 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/merwanted/usbcd-linux"
 description = "Turn an Android tablet into a low-latency 120 Hz virtual second monitor over USB-C on KDE Plasma 6 (Wayland)"
 
+[features]
+default = ["gui"]
+gui = ["dep:gtk4", "dep:ksni"]
+
 [dependencies]
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -22,6 +26,8 @@ wayland-scanner = "0.31"
 wayland-backend = "0.3"
 log = "0.4"
 env_logger = "0.11"
+gtk4 = { version = "0.9", optional = true, features = ["v4_12"] }
+ksni = { version = "0.3", optional = true, default-features = false, features = ["blocking", "async-io"] }
 
 [profile.release]
 opt-level = 3

@@ -80,7 +80,8 @@ Depoyu klonlayıp başlatma betiğini çalıştırın:
 ```bash
 git clone https://github.com/merwanted/usbcd-linux.git
 cd usbcd-linux
-./run-linux.sh
+./run-linux.sh      # Terminal / CLI modu
+./run-gui.sh        # GTK4 masaüstü arayüzü + sistem tepsisi
 ```
 
 Betik `host-linux` uygulamasını `release` profilinde (LTO aktif) derler, tableti ADB üzerinden bulur, `Virtual-USBCD` ekranını ana monitörünüzün **sağına** yerleştirir ve akışı başlatır. Kapatmak için terminalde `Ctrl+C` tuşlarına basın; sanal monitör ve port yönlendirmeleri otomatik temizlenir.

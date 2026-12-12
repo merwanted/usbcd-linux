@@ -80,7 +80,8 @@ Clone the repository and run the launch script:
 ```bash
 git clone https://github.com/merwanted/usbcd-linux.git
 cd usbcd-linux
-./run-linux.sh
+./run-linux.sh      # CLI / terminal mode
+./run-gui.sh        # GTK4 desktop GUI + system tray mode
 ```
 
 `run-linux.sh` compiles `host-linux` in optimized LTO `release` mode, detects your tablet over ADB, attaches `Virtual-USBCD` to the **right** of your main display, and starts streaming. Press `Ctrl+C` to exit cleanly; the virtual monitor and port forwards are removed automatically.

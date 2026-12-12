@@ -116,6 +116,7 @@ impl fmt::Display for QualityProfile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
     Run,
+    RunGui,
     PrintHelp,
     PrintConfig,
     InitConfig(PathBuf),
@@ -198,7 +199,7 @@ impl SessionConfig {
         Ok(cfg)
     }
 
-    #[allow(dead_code)]
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn save_to(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -357,6 +358,7 @@ volume_keys = false
             let arg = args[i].as_str();
             match arg {
                 "-h" | "--help" => return Ok(CliAction::PrintHelp),
+                "--gui" => action = CliAction::RunGui,
                 "--print-config" => action = CliAction::PrintConfig,
                 "--init-config" => {
                     let path = config_path_override
@@ -444,8 +446,9 @@ USAGE:
     usbcd-linux [OPTIONS]
 
 OPTIONS:
-    -h, --help                Show this help message and exit
-        --config <PATH>       Load TOML config from <PATH> instead of default
+    -h, --help                  Show this help message and exit
+        --gui                   Launch GTK4 desktop GUI with system tray
+        --config <PATH>         Load TOML config from <PATH> instead of default
         --init-config         Write default commented config file and exit
         --print-config        Print resolved configuration as TOML and exit
         --encoder <NAME>      auto | nvidia | intel | amd | software

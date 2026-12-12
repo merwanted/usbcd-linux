@@ -3,6 +3,8 @@ mod audio;
 mod auth;
 mod config;
 mod display;
+#[cfg(feature = "gui")]
+mod gui;
 mod input;
 mod kwin_output;
 mod kwin_protocol;
@@ -11,14 +13,10 @@ mod proto;
 mod session;
 mod video;
 
-use adb::Adb;
 use config::{CliAction, SessionConfig};
-use log::{info, warn};
-use session::Session;
+use log::info;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::thread::sleep;
-use std::time::Duration;
 
 fn main() -> anyhow::Result<()> {
     if std::env::var("RUST_LOG").is_err() {
@@ -50,6 +48,16 @@ fn main() -> anyhow::Result<()> {
             println!("Wrote default config to {}", path.display());
             return Ok(());
         }
+        CliAction::RunGui => {
+            #[cfg(feature = "gui")]
+            {
+                return gui::run(config, config_path);
+            }
+            #[cfg(not(feature = "gui"))]
+            {
+                anyhow::bail!("usbcd-linux was built without the 'gui' feature");
+            }
+        }
         CliAction::Run => {}
     }
 
@@ -79,31 +87,7 @@ fn main() -> anyhow::Result<()> {
         t_clone.store(true, Ordering::Relaxed);
     })?;
 
-    let adb = Adb::new();
-
-    while !term.load(Ordering::Relaxed) {
-        match adb.list_devices() {
-            Ok(devices) => {
-                let connected = devices.into_iter().find(|d| d.state == "device");
-                if let Some(dev) = connected {
-                    info!("Found connected Android device: {}", dev.serial);
-                    let session = Session::new(dev.serial, config.clone());
-                    if let Err(e) = session.run(term.clone()) {
-                        warn!("Session error: {e:#}");
-                    }
-                } else {
-                    info!("Waiting for Android tablet via USB (ADB)...");
-                }
-            }
-            Err(e) => {
-                warn!("ADB error: {e:#}");
-            }
-        }
-
-        if !term.load(Ordering::Relaxed) {
-            sleep(Duration::from_secs(2));
-        }
-    }
+    session::run_device_loop(&config, &term);
 
     info!("USBCD Linux Host exited cleanly.");
     Ok(())

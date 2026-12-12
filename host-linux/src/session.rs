@@ -10,9 +10,68 @@ use anyhow::{bail, Context, Result};
 use log::{debug, error, info, warn};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+static STATUS: OnceLock<Mutex<String>> = OnceLock::new();
+
+pub fn set_status(msg: impl Into<String>) {
+    let lock = STATUS.get_or_init(|| Mutex::new("Stopped".to_string()));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = msg.into();
+    }
+}
+
+#[cfg(feature = "gui")]
+pub fn current_status() -> String {
+    let lock = STATUS.get_or_init(|| Mutex::new("Stopped".to_string()));
+    lock.lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "Stopped".to_string())
+}
+
+pub fn run_device_loop(config: &SessionConfig, term: &Arc<AtomicBool>) {
+    let adb = Adb::new();
+    let mut waiting_logged = false;
+
+    while !term.load(Ordering::Relaxed) {
+        match adb.list_devices() {
+            Ok(devices) => {
+                let connected = devices.into_iter().find(|d| d.state == "device");
+                if let Some(dev) = connected {
+                    waiting_logged = false;
+                    info!("Found connected Android device: {}", dev.serial);
+                    let session = Session::new(dev.serial, config.clone());
+                    if let Err(e) = session.run(term.clone()) {
+                        warn!("Session error: {e:#}");
+                    }
+                } else {
+                    set_status("Waiting for tablet...");
+                    if !waiting_logged {
+                        info!("Waiting for Android tablet via USB (ADB)...");
+                        waiting_logged = true;
+                    }
+                }
+            }
+            Err(e) => {
+                set_status("ADB error");
+                warn!("ADB error: {e:#}");
+            }
+        }
+
+        if !term.load(Ordering::Relaxed) {
+            for _ in 0..20 {
+                if term.load(Ordering::Relaxed) {
+                    break;
+                }
+                sleep(Duration::from_millis(100));
+            }
+        }
+    }
+
+    set_status("Stopped");
+}
 
 pub struct Session {
     pub adb: Adb,
@@ -30,6 +89,7 @@ impl Session {
     }
 
     pub fn run(&self, term: Arc<AtomicBool>) -> Result<()> {
+        set_status(format!("Connecting to {}...", self.serial));
         let enable_audio = self.config.audio;
         let enable_touch = self.config.touch;
         let enable_stylus = self.config.stylus;
@@ -222,6 +282,14 @@ impl Session {
             None
         };
 
+        set_status(format!(
+            "Connected: {} ({} {}x{} @ {} Hz)",
+            hello.model,
+            target_codec.to_uppercase(),
+            stream_width,
+            stream_height,
+            stream_fps,
+        ));
         info!("*** USBCD Session Running! Tablet is now second monitor! ***");
         info!("Move your mouse to the right edge of your screen to enter the tablet.");
 
@@ -263,6 +331,7 @@ impl Session {
         }
 
         info!("Session finishing, cleaning up...");
+        set_status("Stopping...");
         let _ = self.adb.remove_forward(&self.serial, self.config.video_port);
         if enable_audio {
             let _ = self.adb.remove_forward(&self.serial, self.config.audio_port);

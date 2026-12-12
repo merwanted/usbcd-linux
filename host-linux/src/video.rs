@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 static CLOCK: OnceLock<Instant> = OnceLock::new();
 pub static LAST_RTT_US: AtomicU32 = AtomicU32::new(0);
+#[cfg_attr(not(feature = "gui"), allow(dead_code))]
+pub static LAST_FPS_X10: AtomicU32 = AtomicU32::new(0);
+#[cfg_attr(not(feature = "gui"), allow(dead_code))]
+pub static LAST_MBPS_X10: AtomicU32 = AtomicU32::new(0);
 
 pub fn clock_ns() -> u64 {
     CLOCK.get_or_init(Instant::now).elapsed().as_nanos() as u64
@@ -229,6 +233,9 @@ impl VideoEncoder {
                 impl Drop for RunningGuard {
                     fn drop(&mut self) {
                         self.0.store(false, Ordering::Relaxed);
+                        LAST_FPS_X10.store(0, Ordering::Relaxed);
+                        LAST_MBPS_X10.store(0, Ordering::Relaxed);
+                        LAST_RTT_US.store(0, Ordering::Relaxed);
                     }
                 }
                 let _guard = RunningGuard(send_running.clone());
@@ -244,9 +251,12 @@ impl VideoEncoder {
                 let mut au = AccessUnit::default();
                 let start_time = Instant::now();
                 let mut last_log = Instant::now();
+                let mut last_stat = Instant::now();
                 let mut last_ping = Instant::now();
                 let mut sent = 0u32;
                 let mut sent_bytes = 0u64;
+                let mut stat_sent = 0u32;
+                let mut stat_bytes = 0u64;
                 while send_running.load(Ordering::Relaxed) {
                     if let Err(e) = stdout.read_exact(&mut gdp_hdr) {
                         if e.kind() != std::io::ErrorKind::UnexpectedEof {
@@ -293,6 +303,21 @@ impl VideoEncoder {
                     }
                     sent += 1;
                     sent_bytes += send_buf.len() as u64;
+                    stat_sent += 1;
+                    stat_bytes += send_buf.len() as u64;
+
+                    let stat_elapsed = last_stat.elapsed();
+                    if stat_elapsed >= Duration::from_secs(1) {
+                        let secs = stat_elapsed.as_secs_f64();
+                        let fps_x10 = ((stat_sent as f64 / secs) * 10.0).round() as u32;
+                        let mbps_x10 = (((stat_bytes as f64 * 8.0) / (secs * 1_000_000.0)) * 10.0).round() as u32;
+                        LAST_FPS_X10.store(fps_x10, Ordering::Relaxed);
+                        LAST_MBPS_X10.store(mbps_x10, Ordering::Relaxed);
+                        stat_sent = 0;
+                        stat_bytes = 0;
+                        last_stat = Instant::now();
+                    }
+
                     let elapsed = last_log.elapsed();
                     if elapsed >= Duration::from_secs(3) {
                         let secs = elapsed.as_secs_f64();
