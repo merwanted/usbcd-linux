@@ -216,10 +216,10 @@ impl Session {
             decoder.as_deref().unwrap_or("default"),
         );
 
-        // Create a KWin virtual output via the screencast protocol helper.
-        // It returns the PipeWire node, resolved to the serial GStreamer needs.
+        // Create virtual output via the active compositor backend (KWin, GNOME, Hyprland, or Sway)
+        // and resolve the PipeWire object serial GStreamer needs.
         let display = VirtualDisplay::create(stream_width, stream_height, stream_fps as f32)
-            .context("Failed to create KWin virtual output")?;
+            .context("Failed to create virtual output")?;
 
         // Send initial tablet settings before starting the video writer thread.
         let settings = serde_json::json!({
@@ -262,7 +262,7 @@ impl Session {
         };
 
         let mut input_manager = if enable_input {
-            match InputManager::new(enable_stylus, enable_touch, &display.name) {
+            match InputManager::new(enable_stylus, enable_touch, display.name(), display.is_kwin()) {
                 Ok(im) => {
                     let mode_label = match (enable_stylus, enable_touch) {
                         (true, true) => "Stylus and touch",
@@ -270,7 +270,7 @@ impl Session {
                         (false, true) => "Touch",
                         (false, false) => unreachable!(),
                     };
-                    info!("{mode_label} forwarding ready (locked to {})!", display.name);
+                    info!("{mode_label} forwarding ready (target {})!", display.name());
                     Some(im)
                 }
                 Err(e) => {

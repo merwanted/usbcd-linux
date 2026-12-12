@@ -72,6 +72,7 @@ Terminal=false
 Categories=Utility;System;HardwareSettings;
 Keywords=tablet;monitor;display;usb;android;stylus;
 StartupWMClass=de.samuel.usbcd.linux
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
 EOF
 
 refresh_caches

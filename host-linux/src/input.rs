@@ -102,7 +102,7 @@ fn spawn_kwin_output_binder(targets: Vec<&'static str>, output_name: String) {
 }
 
 impl InputManager {
-    pub fn new(enable_stylus: bool, enable_touch: bool, output_name: &str) -> Result<Self> {
+    pub fn new(enable_stylus: bool, enable_touch: bool, output_name: &str, is_kwin: bool) -> Result<Self> {
         info!(
             "Initializing Linux uinput input (stylus={}, touch={}, target={})...",
             enable_stylus, enable_touch, output_name
@@ -174,7 +174,9 @@ impl InputManager {
             None
         };
 
-        spawn_kwin_output_binder(bind_targets, output_name.to_string());
+        if is_kwin {
+            spawn_kwin_output_binder(bind_targets, output_name.to_string());
+        }
         info!("Virtual input device(s) ready!");
 
         Ok(Self {

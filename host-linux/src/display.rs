@@ -1,10 +1,120 @@
+use crate::gnome_output::GnomeBackend;
 use crate::kwin_output::KWinOutput;
+use crate::wlroots_output::{HyprlandBackend, SwayBackend};
 use anyhow::{bail, Context, Result};
 use log::info;
 use serde::Deserialize;
 use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopBackend {
+    KWin,
+    Gnome,
+    Hyprland,
+    Sway,
+}
+
+impl DesktopBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::KWin => "kwin",
+            Self::Gnome => "gnome",
+            Self::Hyprland => "hyprland",
+            Self::Sway => "sway",
+        }
+    }
+}
+
+pub trait DisplayBackend: Send {
+    fn name(&self) -> &str;
+    fn pipewire_serial(&self) -> Result<u32>;
+}
+
+pub fn detect_backend() -> DesktopBackend {
+    detect_backend_with(|k| std::env::var(k).ok())
+}
+
+pub fn detect_backend_with<F>(get: F) -> DesktopBackend
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(pref) = get("USBCD_BACKEND") {
+        match pref.trim().to_ascii_lowercase().as_str() {
+            "kwin" | "kde" | "plasma" => return DesktopBackend::KWin,
+            "gnome" | "mutter" => return DesktopBackend::Gnome,
+            "hyprland" | "hypr" => return DesktopBackend::Hyprland,
+            "sway" | "wlroots" => return DesktopBackend::Sway,
+            _ => {}
+        }
+    }
+
+    if get("HYPRLAND_INSTANCE_SIGNATURE")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return DesktopBackend::Hyprland;
+    }
+
+    if get("SWAYSOCK")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return DesktopBackend::Sway;
+    }
+
+    for var in ["XDG_CURRENT_DESKTOP", "DESKTOP_SESSION"] {
+        if let Some(val) = get(var) {
+            let lower = val.to_ascii_lowercase();
+            if lower.contains("kde") || lower.contains("plasma") {
+                return DesktopBackend::KWin;
+            }
+            if lower.contains("gnome") {
+                return DesktopBackend::Gnome;
+            }
+            if lower.contains("hyprland") {
+                return DesktopBackend::Hyprland;
+            }
+            if lower.contains("sway") {
+                return DesktopBackend::Sway;
+            }
+        }
+    }
+
+    DesktopBackend::KWin
+}
+
+pub struct VirtualDisplay {
+    backend: Box<dyn DisplayBackend>,
+    kind: DesktopBackend,
+}
+
+impl VirtualDisplay {
+    pub fn create(width: u32, height: u32, refresh: f32) -> Result<Self> {
+        let kind = detect_backend();
+        info!("Using display backend: {}", kind.as_str());
+        let backend: Box<dyn DisplayBackend> = match kind {
+            DesktopBackend::KWin => Box::new(KWinBackend::create(width, height, refresh)?),
+            DesktopBackend::Gnome => Box::new(GnomeBackend::create(width, height, refresh)?),
+            DesktopBackend::Hyprland => Box::new(HyprlandBackend::create(width, height, refresh)?),
+            DesktopBackend::Sway => Box::new(SwayBackend::create(width, height, refresh)?),
+        };
+        Ok(Self { backend, kind })
+    }
+
+    pub fn name(&self) -> &str {
+        self.backend.name()
+    }
+
+    pub fn output_serial(&self) -> Result<u32> {
+        self.backend.pipewire_serial()
+    }
+
+    pub fn is_kwin(&self) -> bool {
+        self.kind == DesktopBackend::KWin
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct KScreenOutput {
@@ -14,7 +124,11 @@ struct KScreenOutput {
     enabled: Option<bool>,
 }
 #[derive(Debug, Deserialize)]
-struct KScreenPos { x: i32, #[serde(default)] y: i32 }
+struct KScreenPos {
+    x: i32,
+    #[serde(default)]
+    y: i32,
+}
 #[derive(Debug, Deserialize)]
 struct KScreenSize {
     width: i32,
@@ -22,7 +136,9 @@ struct KScreenSize {
     height: i32,
 }
 #[derive(Debug, Deserialize)]
-struct KScreenConfig { outputs: Vec<KScreenOutput> }
+struct KScreenConfig {
+    outputs: Vec<KScreenOutput>,
+}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,13 +167,14 @@ impl OutputRegion {
     }
 }
 
-pub struct VirtualDisplay {
+pub struct KWinBackend {
     output: KWinOutput,
-    pub name: String,
+    name: String,
+    #[allow(dead_code)]
     region: OutputRegion,
 }
 
-impl VirtualDisplay {
+impl KWinBackend {
     pub fn create(width: u32, height: u32, refresh: f32) -> Result<Self> {
         let name = "USBCD".to_string();
         info!("Creating KWin virtual output via screencast protocol: {width}x{height} @ {refresh:.1}Hz...");
@@ -87,13 +204,6 @@ impl VirtualDisplay {
         bail!("KWin virtual output {} did not appear in kscreen-doctor", display.name)
     }
 
-    pub fn output_serial(&self) -> Result<u32> { crate::kwin_output::node_serial(self.output.node_id) }
-
-    #[allow(dead_code)]
-    pub fn region(&self) -> OutputRegion {
-        self.region
-    }
-
     fn is_connected(&self) -> bool {
         Command::new("kscreen-doctor")
             .arg("-o")
@@ -107,7 +217,6 @@ impl VirtualDisplay {
             return false;
         };
         let text = String::from_utf8_lossy(&out.stdout);
-        // Check only within the section for `self.name`
         let mut in_self = false;
         let prefix = format!("{width}x{height}@");
         for line in text.lines() {
@@ -182,7 +291,7 @@ impl VirtualDisplay {
             cmd.arg(format!("output.{}.position.{right_edge},0", self.name));
             match cmd.output() {
                 Ok(out) if out.status.success() => {
-                    info!("Positioned {} at x={right_edge}, mode {width}x{height}@{hz}", self.name, );
+                    info!("Positioned {} at x={right_edge}, mode {width}x{height}@{hz}", self.name);
                     true
                 }
                 _ => false,
@@ -220,7 +329,17 @@ impl VirtualDisplay {
     }
 }
 
-impl Drop for VirtualDisplay {
+impl DisplayBackend for KWinBackend {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn pipewire_serial(&self) -> Result<u32> {
+        crate::kwin_output::node_serial(self.output.node_id)
+    }
+}
+
+impl Drop for KWinBackend {
     fn drop(&mut self) {
         info!("Removing KWin virtual output {}...", self.name);
     }
@@ -228,7 +347,8 @@ impl Drop for VirtualDisplay {
 
 #[cfg(test)]
 mod tests {
-    use super::OutputRegion;
+    use super::{detect_backend_with, DesktopBackend, OutputRegion};
+    use std::collections::HashMap;
 
     #[test]
     fn maps_normalized_coords_to_virtual_output_region() {
@@ -242,5 +362,44 @@ mod tests {
         };
         assert_eq!(region.map_normalized(0, 0), (33322, 0));
         assert_eq!(region.map_normalized(65535, 65535), (65535, 65535));
+    }
+
+    #[test]
+    fn detects_compositor_backends_with_override() {
+        let mut kde = HashMap::new();
+        kde.insert("XDG_CURRENT_DESKTOP", "KDE");
+        assert_eq!(
+            detect_backend_with(|k| kde.get(k).map(|s| (*s).to_string())),
+            DesktopBackend::KWin
+        );
+
+        let mut gnome = HashMap::new();
+        gnome.insert("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+        assert_eq!(
+            detect_backend_with(|k| gnome.get(k).map(|s| (*s).to_string())),
+            DesktopBackend::Gnome
+        );
+
+        let mut hypr = HashMap::new();
+        hypr.insert("HYPRLAND_INSTANCE_SIGNATURE", "abc123");
+        assert_eq!(
+            detect_backend_with(|k| hypr.get(k).map(|s| (*s).to_string())),
+            DesktopBackend::Hyprland
+        );
+
+        let mut sway = HashMap::new();
+        sway.insert("SWAYSOCK", "/run/user/1000/sway-ipc.sock");
+        assert_eq!(
+            detect_backend_with(|k| sway.get(k).map(|s| (*s).to_string())),
+            DesktopBackend::Sway
+        );
+
+        let mut forced = HashMap::new();
+        forced.insert("XDG_CURRENT_DESKTOP", "KDE");
+        forced.insert("USBCD_BACKEND", "gnome");
+        assert_eq!(
+            detect_backend_with(|k| forced.get(k).map(|s| (*s).to_string())),
+            DesktopBackend::Gnome
+        );
     }
 }

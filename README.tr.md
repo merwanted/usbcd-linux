@@ -28,7 +28,7 @@
 ## 1. Gereksinimler ve Kurulum
 
 ### Sistem Gereksinimleri
-- **Masaüstü Ortamı:** KDE Plasma 6 (Wayland oturumu)
+- **Masaüstü Ortamı:** Wayland — KDE Plasma 6 (KWin), GNOME (Mutter), Hyprland veya Sway
 - **Derleme Aracı:** Rust (`rustup` / `cargo`)
 - **Cihaz:** Android 8.0+ tablet ve veri aktarım destekli USB-C kablosu
 
@@ -133,6 +133,7 @@ Başlangıç yapılandırma dosyası oluşturmak veya etkin ayarları görmek i�
 | Değişken | Varsayılan | Açıklama ve Seçenekler |
 |---|---|---|
 | `USBCD_CONFIG` | `~/.config/usbcd-linux/config.toml` | Özel TOML yapılandırma dosyası yolu (`--config <YOL>`) |
+| `USBCD_BACKEND` | *(otomatik)* | Ekran arka ucu seçimi: `auto`, `kwin`, `gnome`, `hyprland`, `sway` |
 | `USBCD_ENCODER` | `auto` | Kodlayıcı seçimi: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
 | `USBCD_CODEC` | `auto` | Video kodeği: `auto` (destekleniyorsa HEVC seçer), `hevc` (`h265`), `avc` (`h264`) |
 | `USBCD_QUALITY` | `low-latency` | Kalite/gecikme profili: `low-latency` (10 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |

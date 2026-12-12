@@ -28,7 +28,7 @@ Optionally, you can also enable **PipeWire virtual speakers** (`USBCD_AUDIO=1`),
 ## 1. Requirements & Installation
 
 ### System Requirements
-- **Desktop Environment:** KDE Plasma 6 (Wayland session)
+- **Desktop Environment:** Wayland — KDE Plasma 6 (KWin), GNOME (Mutter), Hyprland, or Sway
 - **Toolchain:** Rust (`rustup` / `cargo`)
 - **Device:** Android 8.0+ tablet with a data-capable USB-C cable
 
@@ -132,6 +132,7 @@ Generate a starter config file or inspect the active settings:
 | Variable | Default | Description & Options |
 |---|---|---|
 | `USBCD_CONFIG` | `~/.config/usbcd-linux/config.toml` | Custom TOML config file path (`--config <PATH>`) |
+| `USBCD_BACKEND` | *(auto)* | Display backend override: `auto`, `kwin`, `gnome`, `hyprland`, `sway` |
 | `USBCD_ENCODER` | `auto` | Encoder backend: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
 | `USBCD_CODEC` | `auto` | Video codec: `auto` (prefers HEVC when supported), `hevc` (`h265`), `avc` (`h264`) |
 | `USBCD_QUALITY` | `low-latency` | Preset: `low-latency` (10 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |

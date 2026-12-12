@@ -3,6 +3,7 @@ mod audio;
 mod auth;
 mod config;
 mod display;
+mod gnome_output;
 #[cfg(feature = "gui")]
 mod gui;
 mod input;
@@ -12,6 +13,7 @@ mod nal;
 mod proto;
 mod session;
 mod video;
+mod wlroots_output;
 
 use config::{CliAction, SessionConfig};
 use log::info;
@@ -61,7 +63,7 @@ fn main() -> anyhow::Result<()> {
         CliAction::Run => {}
     }
 
-    info!("=== USBCD Linux Host (KDE Plasma 6 / Wayland) ===");
+    info!("=== USBCD Linux Host (Wayland) ===");
     info!(
         "Config ({}): encoder={}, codec={}, quality={}, bitrate={} kbps, audio={}, touch={}, stylus={}, stats={}",
         if config_path.exists() {
