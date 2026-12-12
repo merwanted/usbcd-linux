@@ -133,7 +133,8 @@ pub struct SessionConfig {
     pub resolution: Option<String>,
     pub fps: Option<u32>,
     pub audio: bool,
-    pub input: bool,
+    pub touch: bool,
+    pub stylus: bool,
     pub stats: bool,
     pub brightness: f32,
     pub dnd: bool,
@@ -152,7 +153,8 @@ impl Default for SessionConfig {
             resolution: None,
             fps: None,
             audio: false,
-            input: false,
+            touch: false,
+            stylus: false,
             stats: false,
             brightness: 1.0,
             dnd: false,
@@ -233,13 +235,18 @@ quality = "low-latency"
 # fps = 120
 
 audio = false
-input = false
+touch = false
+stylus = false
 stats = false
 brightness = 1.0
 dnd = false
 volume_keys = false
 "#
         .to_string()
+    }
+
+    pub fn any_input_enabled(&self) -> bool {
+        self.touch || self.stylus
     }
 
     pub fn effective_bitrate_kbps(&self) -> u32 {
@@ -310,7 +317,18 @@ volume_keys = false
         }
         if let Some(v) = get("USBCD_INPUT") {
             if let Some(b) = parse_bool_str(&v) {
-                self.input = b;
+                self.touch = b;
+                self.stylus = b;
+            }
+        }
+        if let Some(v) = get("USBCD_TOUCH") {
+            if let Some(b) = parse_bool_str(&v) {
+                self.touch = b;
+            }
+        }
+        if let Some(v) = get("USBCD_STYLUS").or_else(|| get("USBCD_PEN")) {
+            if let Some(b) = parse_bool_str(&v) {
+                self.stylus = b;
             }
         }
         if let Some(v) = get("USBCD_STATS") {
@@ -396,8 +414,18 @@ volume_keys = false
                 }
                 "--audio" => self.audio = true,
                 "--no-audio" => self.audio = false,
-                "--input" => self.input = true,
-                "--no-input" => self.input = false,
+                "--touch" => self.touch = true,
+                "--no-touch" => self.touch = false,
+                "--stylus" | "--pen" => self.stylus = true,
+                "--no-stylus" | "--no-pen" => self.stylus = false,
+                "--input" => {
+                    self.touch = true;
+                    self.stylus = true;
+                }
+                "--no-input" => {
+                    self.touch = false;
+                    self.stylus = false;
+                }
                 "--stats" => self.stats = true,
                 "--no-stats" => self.stats = false,
                 other => bail!("Unknown CLI option '{other}'. Run with --help for usage."),
@@ -426,14 +454,17 @@ OPTIONS:
         --bitrate <KBPS>      Target video bitrate in kbps (2000..60000)
         --res <WxH>           Force stream resolution (aligned to 16px)
         --fps <FPS>           Target refresh rate (30..120)
-        --audio / --no-audio  Enable or disable USB audio forwarding
-        --input / --no-input  Enable or disable stylus/touch forwarding
-        --stats / --no-stats  Enable or disable tablet latency overlay
+        --audio / --no-audio    Enable or disable USB audio forwarding
+        --touch / --no-touch    Enable or disable multi-touch forwarding
+        --stylus / --no-stylus  Enable or disable pen/stylus forwarding (alias: --pen)
+        --input / --no-input    Enable or disable both touch and stylus
+        --stats / --no-stats    Enable or disable tablet latency overlay
 
 ENVIRONMENT VARIABLES:
     USBCD_CONFIG, USBCD_ENCODER, USBCD_CODEC, USBCD_QUALITY,
     USBCD_BITRATE_KBPS, USBCD_RES, USBCD_FPS, USBCD_AUDIO,
-    USBCD_INPUT, USBCD_STATS, USBCD_BRIGHTNESS, USBCD_DND
+    USBCD_TOUCH, USBCD_STYLUS, USBCD_INPUT, USBCD_STATS,
+    USBCD_BRIGHTNESS, USBCD_DND
 "
     }
 }
@@ -587,5 +618,29 @@ mod tests {
 
         cfg.bitrate_kbps = Some(90_000);
         assert_eq!(cfg.effective_bitrate_kbps(), 60_000);
+    }
+
+    #[test]
+    fn independent_touch_and_stylus_precedence() {
+        let mut cfg = SessionConfig::default();
+        assert!(!cfg.any_input_enabled());
+
+        let mut env_map = HashMap::new();
+        env_map.insert("USBCD_INPUT", "1");
+        env_map.insert("USBCD_TOUCH", "0");
+        cfg.apply_env_with(|k| env_map.get(k).map(|s| (*s).to_string()));
+        assert!(!cfg.touch);
+        assert!(cfg.stylus);
+        assert!(cfg.any_input_enabled());
+
+        let args = vec![
+            "usbcd-linux".to_string(),
+            "--touch".to_string(),
+            "--no-stylus".to_string(),
+        ];
+        cfg.apply_cli(&args).unwrap();
+        assert!(cfg.touch);
+        assert!(!cfg.stylus);
+        assert!(cfg.any_input_enabled());
     }
 }

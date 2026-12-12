@@ -8,7 +8,7 @@
 
 **usbcd-linux**, bir Android tableti yalnızca bir USB-C kablosu (ADB) üzerinden **KDE Plasma 6 (Wayland)** altında çalışan gerçek bir **sanal ikinci monitöre** dönüştürür. Wi-Fi gerektirmez, VNC veya KRFB kullanmaz; görüntüyü doğrudan KWin `zkde_screencast_unstable_v1` protokolünden **DMA-BUF / PipeWire** üzerinden sıfır-kopya (zero-copy) yakalar, ekran kartında (NVIDIA NVENC, Intel VA-API / VDENC veya AMD VA-API) donanımsal olarak kodlar ve USB üzerinden ultra düşük gecikmeyle tablete aktarır.
 
-İsteğe bağlı olarak tabletin **hoparlörlerini** PipeWire sanal ses çıkışı olarak (`USBCD_AUDIO=1`) ve **dokunmatik ekranı + basınç/eğim destekli kalemini (Stylus)** Linux `/dev/uinput` çizim tableti olarak (`USBCD_INPUT=1`) da kullanabilirsiniz.
+İsteğe bağlı olarak tabletin **hoparlörlerini** PipeWire sanal ses çıkışı olarak (`USBCD_AUDIO=1`), **dokunmatik ekranı** (`USBCD_TOUCH=1`) ve **basınç/eğim destekli kalemini (Stylus)** (`USBCD_STYLUS=1`) yalnızca `Virtual-USBCD` ekranına kilitlenmiş şekilde ayrı ayrı açabilirsiniz (`USBCD_INPUT=1` ikisini birden açar).
 
 ---
 
@@ -133,7 +133,9 @@ Başlangıç yapılandırma dosyası oluşturmak veya etkin ayarları görmek i�
 | `USBCD_BITRATE_KBPS` | *(profile göre)* | Hedef video veri hızını elle belirle (kbps, `2000`–`60000`) |
 | `USBCD_STATS` | `0` | `1` yapıldığında tabletin sol üst köşesinde canlı **FPS, Mbit/s, decode ms ve USB ms** göstergesini açar |
 | `USBCD_AUDIO` | `0` | `1` yapıldığında PipeWire üzerinde **"USBCD Tablet Speakers"** sanal hoparlörünü oluşturur |
-| `USBCD_INPUT` | `0` | `1` yapıldığında `/dev/uinput` üzerinden **dokunmatik ekran + basınç/eğim destekli kalem** girişini açar |
+| `USBCD_TOUCH` | `0` | `1` (`--touch`) yapıldığında `Virtual-USBCD` ekranına kilitli **çoklu dokunmatik** girişini açar |
+| `USBCD_STYLUS` | `0` | `1` (`--stylus`) yapıldığında `Virtual-USBCD` ekranına kilitli **basınç/eğim destekli kalem** girişini açar |
+| `USBCD_INPUT` | `0` | Kısayol: `1` (`--input`) yapıldığında hem dokunmatik hem kalemi birlikte açar |
 | `RUST_LOG` | `info` | Günlük (log) seviyesi: `debug`, `info`, `warn`, `error` |
 
 ---
@@ -147,8 +149,13 @@ USBCD_STATS=1 ./run-linux.sh
 # Tasarım ve kodlama için yüksek keskinlik (25 Mbit/s)
 USBCD_BITRATE_KBPS=25000 ./run-linux.sh
 
-# Ekran + PipeWire Ses + Basınç/Eğim Destekli Çizim Kalemi & Dokunmatik bir arada
-USBCD_AUDIO=1 USBCD_INPUT=1 ./run-linux.sh
+# Ses, dokunmatik ve kalemi ayrı ayrı açma
+USBCD_AUDIO=1 ./run-linux.sh
+USBCD_TOUCH=1 ./run-linux.sh
+USBCD_STYLUS=1 ./run-linux.sh
+
+# Hepsi bir arada: Ekran + PipeWire Ses + Kalem & Dokunmatik
+USBCD_AUDIO=1 USBCD_TOUCH=1 USBCD_STYLUS=1 ./run-linux.sh
 
 # NVIDIA H.264 düşük paket boyutu modu
 USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
@@ -160,7 +167,7 @@ USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
 
 - **`adb devices` çıktısında `unauthorized` yazıyor:** Tablet ekranını uyandırıp USB hata ayıklama onay penceresinde *"Her zaman izin ver"* seçeneğini işaretleyin.
 - **`no element "pipewiresrc"` veya `no element "vapostproc"` hatası:** Dağıtımınızda `gst-plugin-pipewire` ve `gst-plugin-va` paketlerinin kurulu olduğundan emin olun (`gst-inspect-1.0 pipewiresrc` ile doğrulayabilirsiniz).
-- **`USBCD_INPUT=1` iken kalem/dokunmatik çalışmıyor (`Permission denied` / `/dev/uinput`):** Kullanıcınızı `input` grubuna ekleyip oturumu yenileyin:
+- **`USBCD_TOUCH=1` / `USBCD_STYLUS=1` iken kalem/dokunmatik çalışmıyor (`Permission denied` / `/dev/uinput`):** Kullanıcınızı `input` grubuna ekleyip oturumu yenileyin:
   ```bash
   sudo usermod -aG input $USER
   ```

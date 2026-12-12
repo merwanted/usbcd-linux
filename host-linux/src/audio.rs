@@ -1,7 +1,7 @@
 use crate::proto::{self, AudioFmt, T_AFMT, T_PCM};
 use anyhow::{bail, Context, Result};
 use log::{debug, error, info};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +24,8 @@ impl AudioSession {
             .arg("module-null-sink")
             .arg("sink_name=USBCD_Speakers")
             .arg("sink_properties=device.description=\"USBCD Tablet Speakers\"")
+            .arg("rate=48000")
+            .arg("channels=2")
             .output()
             .context("Failed to load null sink in pactl")?;
 
@@ -32,7 +34,7 @@ impl AudioSession {
             bail!("pactl load-module failed: {}", String::from_utf8_lossy(&out.stderr));
         }
 
-        info!("Created audio sink: USBCD_Speakers (module {module_id})");
+        info!("Created audio sink: USBCD_Speakers (module {module_id}) — select \"USBCD Tablet Speakers\" in Plasma audio settings to route sound");
 
         // Send AFMT header to tablet
         let afmt = AudioFmt {
@@ -45,14 +47,15 @@ impl AudioSession {
         let running = Arc::new(AtomicBool::new(true));
         let r_clone = running.clone();
 
-        // Spawn parec process with explicit 10ms low-latency buffer
+        // Spawn parec process with explicit 5ms low-latency buffer
         let thread_handle = thread::spawn(move || {
             let cmd = Command::new("parec")
                 .arg("--device=USBCD_Speakers.monitor")
                 .arg("--format=s16le")
                 .arg("--rate=48000")
                 .arg("--channels=2")
-                .arg("--latency-msec=10")
+                .arg("--latency-msec=5")
+                .arg("--process-time-msec=5")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn();
@@ -66,13 +69,18 @@ impl AudioSession {
             };
 
             let mut stdout = child.stdout.take().expect("Child stdout");
-            let mut buf = [0u8; 1920]; // 10ms @ 48kHz stereo s16le
+            let mut buf = [0u8; 960]; // 5ms @ 48kHz stereo s16le
+            let mut pkt = Vec::with_capacity(5 + 960);
 
             while r_clone.load(Ordering::Relaxed) {
                 match stdout.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
-                        if let Err(e) = proto::write_frame(&mut stream, T_PCM, &buf[..n]) {
+                        pkt.clear();
+                        pkt.push(T_PCM);
+                        pkt.extend_from_slice(&(n as u32).to_be_bytes());
+                        pkt.extend_from_slice(&buf[..n]);
+                        if let Err(e) = stream.write_all(&pkt) {
                             debug!("Audio socket write error: {e}");
                             break;
                         }

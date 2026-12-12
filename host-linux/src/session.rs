@@ -31,7 +31,9 @@ impl Session {
 
     pub fn run(&self, term: Arc<AtomicBool>) -> Result<()> {
         let enable_audio = self.config.audio;
-        let enable_input = self.config.input;
+        let enable_touch = self.config.touch;
+        let enable_stylus = self.config.stylus;
+        let enable_input = self.config.any_input_enabled();
 
         info!("Setting up ADB port forwarding for {}...", self.serial);
         self.adb.forward(&self.serial, self.config.video_port)?;
@@ -200,9 +202,15 @@ impl Session {
         };
 
         let mut input_manager = if enable_input {
-            match InputManager::new() {
+            match InputManager::new(enable_stylus, enable_touch, &display.name) {
                 Ok(im) => {
-                    info!("Stylus and touch forwarding ready!");
+                    let mode_label = match (enable_stylus, enable_touch) {
+                        (true, true) => "Stylus and touch",
+                        (true, false) => "Stylus",
+                        (false, true) => "Touch",
+                        (false, false) => unreachable!(),
+                    };
+                    info!("{mode_label} forwarding ready (locked to {})!", display.name);
                     Some(im)
                 }
                 Err(e) => {

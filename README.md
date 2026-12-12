@@ -8,7 +8,7 @@
 
 **usbcd-linux** turns an Android tablet connected via a standard USB-C cable (ADB) into a native **virtual second monitor** on **KDE Plasma 6 (Wayland)**. No Wi-Fi, no VNC/KRFB: frames are captured directly from KWin's `zkde_screencast_unstable_v1` protocol via zero-copy **DMA-BUF / PipeWire**, hardware-encoded on your GPU (NVIDIA NVENC, Intel VA-API / VDENC, or AMD VA-API), and streamed over USB with ultra-low latency.
 
-Optionally, you can also enable **PipeWire virtual speakers** (`USBCD_AUDIO=1`) and **multi-touch + pressure/tilt stylus input** via Linux `/dev/uinput` (`USBCD_INPUT=1`).
+Optionally, you can also enable **PipeWire virtual speakers** (`USBCD_AUDIO=1`), **multi-touch** (`USBCD_TOUCH=1`), and **pressure/tilt stylus input** (`USBCD_STYLUS=1`) locked to `Virtual-USBCD` via Linux `/dev/uinput` (`USBCD_INPUT=1` enables both).
 
 ---
 
@@ -132,7 +132,9 @@ Generate a starter config file or inspect the active settings:
 | `USBCD_BITRATE_KBPS` | *(from quality)* | Override target bitrate in kbps (`2000`–`60000`) |
 | `USBCD_STATS` | `0` | Set `1` to display live **FPS, Mbit/s, decode ms, and USB RTT** on the tablet |
 | `USBCD_AUDIO` | `0` | Set `1` to create `"USBCD Tablet Speakers"` in PipeWire and stream uncompressed PCM audio |
-| `USBCD_INPUT` | `0` | Set `1` to enable `/dev/uinput` **stylus (pressure + tilt) and multi-touch** forwarding |
+| `USBCD_TOUCH` | `0` | Set `1` (`--touch`) to enable `/dev/uinput` **multi-touch** locked to `Virtual-USBCD` |
+| `USBCD_STYLUS` | `0` | Set `1` (`--stylus`) to enable `/dev/uinput` **pressure + tilt pen** locked to `Virtual-USBCD` |
+| `USBCD_INPUT` | `0` | Legacy shortcut: set `1` (`--input`) to enable both touch and stylus together |
 | `RUST_LOG` | `info` | Log verbosity: `debug`, `info`, `warn`, `error` |
 
 ---
@@ -146,8 +148,13 @@ USBCD_STATS=1 ./run-linux.sh
 # Extra-sharp text mode for coding & design work (25 Mbit/s)
 USBCD_BITRATE_KBPS=25000 ./run-linux.sh
 
-# Full feature mode: Display + PipeWire Audio + Pressure/Tilt Stylus & Multi-Touch
-USBCD_AUDIO=1 USBCD_INPUT=1 ./run-linux.sh
+# Separate audio, touch, or stylus modes
+USBCD_AUDIO=1 ./run-linux.sh
+USBCD_TOUCH=1 ./run-linux.sh
+USBCD_STYLUS=1 ./run-linux.sh
+
+# Full feature mode: Display + PipeWire Audio + Stylus & Touch
+USBCD_AUDIO=1 USBCD_TOUCH=1 USBCD_STYLUS=1 ./run-linux.sh
 
 # NVIDIA H.264 low-packet-size mode
 USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
@@ -159,7 +166,7 @@ USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
 
 - **`adb devices` shows `unauthorized`:** Unlock your tablet screen and accept the USB debugging prompt with *"Always allow from this computer"*.
 - **`no element "pipewiresrc"` or `no element "vapostproc"`:** Make sure `gst-plugin-pipewire` and `gst-plugin-va` are installed (`gst-inspect-1.0 pipewiresrc`).
-- **Stylus/touch doesn't move cursor when `USBCD_INPUT=1` (`Permission denied` on `/dev/uinput`):** Add your user to the `input` group and re-login:
+- **Stylus/touch doesn't move cursor when `USBCD_TOUCH=1` / `USBCD_STYLUS=1` (`Permission denied` on `/dev/uinput`):** Add your user to the `input` group and re-login:
   ```bash
   sudo usermod -aG input $USER
   ```

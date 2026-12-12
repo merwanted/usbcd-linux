@@ -55,7 +55,7 @@ fn main() -> anyhow::Result<()> {
 
     info!("=== USBCD Linux Host (KDE Plasma 6 / Wayland) ===");
     info!(
-        "Config ({}): encoder={}, codec={}, quality={}, bitrate={} kbps, audio={}, input={}, stats={}",
+        "Config ({}): encoder={}, codec={}, quality={}, bitrate={} kbps, audio={}, touch={}, stylus={}, stats={}",
         if config_path.exists() {
             config_path.display().to_string()
         } else {
@@ -66,7 +66,8 @@ fn main() -> anyhow::Result<()> {
         config.quality,
         config.effective_bitrate_kbps(),
         config.audio,
-        config.input,
+        config.touch,
+        config.stylus,
         config.stats,
     );
 
