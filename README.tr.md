@@ -2,11 +2,11 @@
   <img src="installer/USBCD-logo.png" width="120" height="120" alt="usbcd-linux logo">
 </p>
 
-# usbcd-linux — Android Tableti USB-C ile 120 Hz İkinci Monitör Olarak Kullanın (Linux / KDE Plasma 6 Wayland)
+# usbcd-linux — Android Tableti USB-C ile 120 Hz İkinci Monitör Olarak Kullanın (Linux Wayland)
 
 *English documentation: [README.md](README.md) · Original German Windows docs: [README.de.md](README.de.md)*
 
-**usbcd-linux**, bir Android tableti yalnızca bir USB-C kablosu (ADB) üzerinden **KDE Plasma 6 (Wayland)** altında çalışan gerçek bir **sanal ikinci monitöre** dönüştürür. Wi-Fi gerektirmez, VNC veya KRFB kullanmaz; görüntüyü doğrudan KWin `zkde_screencast_unstable_v1` protokolünden **DMA-BUF / PipeWire** üzerinden sıfır-kopya (zero-copy) yakalar, ekran kartında (NVIDIA NVENC, Intel VA-API / VDENC veya AMD VA-API) donanımsal olarak kodlar ve USB üzerinden ultra düşük gecikmeyle tablete aktarır.
+**usbcd-linux**, bir Android tableti yalnızca bir USB-C kablosu (ADB) üzerinden **Linux Wayland** (**KDE Plasma 6 / KWin**, **GNOME / Mutter**, **Hyprland** ve **Sway**) altında çalışan gerçek bir **sanal ikinci monitöre** dönüştürür. Wi-Fi gerektirmez, VNC veya KRFB kullanmaz; görüntüyü **DMA-BUF / PipeWire** üzerinden sıfır-kopya (zero-copy) yakalar, ekran kartında (NVIDIA NVENC, Intel VA-API / VDENC veya AMD VA-API) donanımsal olarak kodlar ve USB üzerinden ultra düşük gecikmeyle tablete aktarır.
 
 İsteğe bağlı olarak tabletin **hoparlörlerini** PipeWire sanal ses çıkışı olarak (`USBCD_AUDIO=1`), **dokunmatik ekranı** (`USBCD_TOUCH=1`) ve **basınç/eğim destekli kalemini (Stylus)** (`USBCD_STYLUS=1`) yalnızca `Virtual-USBCD` ekranına kilitlenmiş şekilde ayrı ayrı açabilirsiniz (`USBCD_INPUT=1` ikisini birden açar).
 
@@ -14,7 +14,7 @@
 
 ## Öne Çıkan Özellikler
 
-- **Gerçek Wayland Sanal Ekran (`Virtual-USBCD`):** KWin screencast protokolü ve `kscreen-doctor` ile ana ekranın sağına otomatik yerleşir; tabletin doğal en-boy oranında **60 / 90 / 120 Hz** özel yenileme hızlarını destekler.
+- **Gerçek Wayland Sanal Ekran (`KDE Plasma 6`, `GNOME`, `Hyprland`, `Sway`):** Ana canlı test edilen ortam KDE Plasma 6 (`zkde_screencast_unstable_v1` + `kscreen-doctor` ile ana ekranın sağına otomatik yerleşim ve tabletin doğal en-boy oranında **60 / 90 / 120 Hz** özel yenileme hızları) olup GNOME Mutter ScreenCast, `hyprctl` ve `swaymsg` + `xdg-desktop-portal` arka uçlarını da içerir.
 - **Ultra Düşük Gecikme Mimarisi:**
   - `gdppay` paket çerçeveleme ile kodlanan her kare bir sonraki kareyi beklemeden anında USB hattına iletilir.
   - H.264 ve HEVC **SPS bit-akışı yaması** (`max_dec_frame_buffering=1` / `SpsMaxLatencyPictures=0`) ve Qualcomm Venus **Turbo saat kilidi** ile donanım dekoder gecikmesi minimize edilir.
@@ -45,7 +45,7 @@ Ekran kartınıza göre ilgili donanım sürücüsünü de kurun:
 - **AMD Radeon GPU / APU:** `sudo pacman -S mesa libva-mesa-driver`
 - **NVIDIA GPU (veya Intel+NVIDIA Hibrit):** `sudo pacman -S nvidia-utils cuda` *(hibrit laptoplarda DMA-BUF yakalama için `intel-media-driver` da kurulu olmalıdır)*
 
-#### Fedora (KDE Spin)
+#### Fedora
 ```bash
 sudo dnf install cargo rust android-tools pipewire pulseaudio-utils kscreen \
   gstreamer1 gstreamer1-pipewire gstreamer1-vaapi \
@@ -53,7 +53,7 @@ sudo dnf install cargo rust android-tools pipewire pulseaudio-utils kscreen \
   gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free libva-intel-media-driver
 ```
 
-#### Ubuntu / Debian / KDE Neon
+#### Ubuntu / Debian
 ```bash
 sudo apt install cargo rustc adb pipewire pulseaudio-utils kscreen \
   gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-vaapi \
@@ -136,7 +136,7 @@ Başlangıç yapılandırma dosyası oluşturmak veya etkin ayarları görmek i�
 | `USBCD_BACKEND` | *(otomatik)* | Ekran arka ucu seçimi: `auto`, `kwin`, `gnome`, `hyprland`, `sway` |
 | `USBCD_ENCODER` | `auto` | Kodlayıcı seçimi: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
 | `USBCD_CODEC` | `auto` | Video kodeği: `auto` (destekleniyorsa HEVC seçer), `hevc` (`h265`), `avc` (`h264`) |
-| `USBCD_QUALITY` | `low-latency` | Kalite/gecikme profili: `low-latency` (10 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |
+| `USBCD_QUALITY` | `low-latency` | Kalite/gecikme profili: `low-latency` (12 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |
 | `USBCD_RES` | *(otomatik)* | Çözünürlük (tabletin doğal en-boy oranında seçilir). Örn: `1856x1120`, `1600x960`, `1280x768` |
 | `USBCD_FPS` | *(panel Hz)* | Sanal ekran yenileme hızı (`30`–`120`). Örn: `120`, `90`, `60` |
 | `USBCD_BITRATE_KBPS` | *(profile göre)* | Hedef video veri hızını elle belirle (kbps, `2000`–`60000`) |
@@ -187,16 +187,18 @@ USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
 ## 8. Proje Yapısı
 
 ```text
-host-linux/   Linux (KDE Plasma 6 / Wayland) Rust istemcisi (KWin screencast, PipeWire, GStreamer, uinput)
+host-linux/   Linux (Wayland) Rust istemcisi (KWin/GNOME/Hyprland/Sway, PipeWire, GStreamer, uinput, GTK4 GUI)
 android/      Android tablet uygulaması (Kotlin, sıfır üçüncü parti bağımlılık, düşük gecikmeli MediaCodec)
 host/         Orijinal Windows 11 Rust istemcisi (referans)
 run-linux.sh  Linux istemcisini derleyip başlatan yardımcı betik
+run-gui.sh    GTK4 masaüstü arayüzü ve sistem tepsisini başlatan betik
+install.sh    Uygulamayı, ikonu ve başlat menüsü kısayolunu ~/.local altına kuran betik
 ```
 
 ---
 
 ## 9. Kaynak ve Lisans (Credits & License)
 
-Bu proje, **Samuel E. Ramirez** tarafından geliştirilen açık kaynaklı [USBCD](https://github.com/samuelgoestomars2607/USBCD) projesini temel alır ve Linux (KDE Plasma 6 / Wayland) ortamı için geliştirilmiş `usbcd-linux` uyarlamasını içerir.
+Bu proje, **Samuel E. Ramirez** tarafından geliştirilen açık kaynaklı [USBCD](https://github.com/samuelgoestomars2607/USBCD) projesini temel alır ve Linux (Wayland) ortamı için geliştirilmiş `usbcd-linux` uyarlamasını içerir.
 
 **GNU General Public License v3.0 veya sonraki sürümleri ([LICENSE](LICENSE))** altında özgür yazılım olarak sunulmaktadır. Üçüncü parti bileşen bildirimleri için [installer/THIRD-PARTY.txt](installer/THIRD-PARTY.txt) dosyasına bakabilirsiniz.

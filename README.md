@@ -2,11 +2,11 @@
   <img src="installer/USBCD-logo.png" width="120" height="120" alt="usbcd-linux logo">
 </p>
 
-# usbcd-linux — Turn an Android Tablet into a 120 Hz Second Monitor over USB-C (Linux / KDE Plasma 6 Wayland)
+# usbcd-linux — Turn an Android Tablet into a 120 Hz Second Monitor over USB-C (Linux Wayland)
 
 *Türkçe dokümantasyon: [README.tr.md](README.tr.md) · Original German Windows docs: [README.de.md](README.de.md)*
 
-**usbcd-linux** turns an Android tablet connected via a standard USB-C cable (ADB) into a native **virtual second monitor** on **KDE Plasma 6 (Wayland)**. No Wi-Fi, no VNC/KRFB: frames are captured directly from KWin's `zkde_screencast_unstable_v1` protocol via zero-copy **DMA-BUF / PipeWire**, hardware-encoded on your GPU (NVIDIA NVENC, Intel VA-API / VDENC, or AMD VA-API), and streamed over USB with ultra-low latency.
+**usbcd-linux** turns an Android tablet connected via a standard USB-C cable (ADB) into a native **virtual second monitor** on **Linux Wayland** (**KDE Plasma 6 / KWin**, **GNOME / Mutter**, **Hyprland**, and **Sway**). No Wi-Fi, no VNC/KRFB: frames are captured via zero-copy **DMA-BUF / PipeWire**, hardware-encoded on your GPU (NVIDIA NVENC, Intel VA-API / VDENC, or AMD VA-API), and streamed over USB with ultra-low latency.
 
 Optionally, you can also enable **PipeWire virtual speakers** (`USBCD_AUDIO=1`), **multi-touch** (`USBCD_TOUCH=1`), and **pressure/tilt stylus input** (`USBCD_STYLUS=1`) locked to `Virtual-USBCD` via Linux `/dev/uinput` (`USBCD_INPUT=1` enables both).
 
@@ -14,7 +14,7 @@ Optionally, you can also enable **PipeWire virtual speakers** (`USBCD_AUDIO=1`),
 
 ## Key Features
 
-- **Native Wayland Virtual Display (`Virtual-USBCD`):** Automatically created via KWin's screencast protocol and positioned to the right of your primary monitor via `kscreen-doctor`, supporting **60 / 90 / 120 Hz** custom refresh rates in the tablet's native aspect ratio.
+- **Native Wayland Virtual Display (`KDE Plasma 6`, `GNOME`, `Hyprland`, `Sway`):** Primary live-tested target is KDE Plasma 6 (`zkde_screencast_unstable_v1` + automatic `kscreen-doctor` placement and **60 / 90 / 120 Hz** custom modes in the tablet's native aspect ratio), alongside Mutter ScreenCast, `hyprctl`, and `swaymsg` + `xdg-desktop-portal` backends.
 - **Ultra-Low-Latency Architecture:**
   - `gdppay` Access-Unit framing dispatches every encoded frame over USB immediately without waiting for the next frame.
   - Bit-level H.264 and HEVC **SPS bitstream patching** (`max_dec_frame_buffering=1` / `SpsMaxLatencyPictures=0`) and Qualcomm Venus **Turbo clock locking** minimize hardware decode delay.
@@ -45,7 +45,7 @@ Install your GPU's hardware media driver:
 - **AMD Radeon GPU / APU:** `sudo pacman -S mesa libva-mesa-driver`
 - **NVIDIA GPU (or Intel+NVIDIA Hybrid):** `sudo pacman -S nvidia-utils cuda` *(keep `intel-media-driver` installed on hybrid laptops for zero-copy DMA-BUF capture)*
 
-#### Fedora (KDE Spin)
+#### Fedora
 ```bash
 sudo dnf install cargo rust android-tools pipewire pulseaudio-utils kscreen \
   gstreamer1 gstreamer1-pipewire gstreamer1-vaapi \
@@ -53,7 +53,7 @@ sudo dnf install cargo rust android-tools pipewire pulseaudio-utils kscreen \
   gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free libva-intel-media-driver
 ```
 
-#### Ubuntu / Debian / KDE Neon
+#### Ubuntu / Debian
 ```bash
 sudo apt install cargo rustc adb pipewire pulseaudio-utils kscreen \
   gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-vaapi \
@@ -135,7 +135,7 @@ Generate a starter config file or inspect the active settings:
 | `USBCD_BACKEND` | *(auto)* | Display backend override: `auto`, `kwin`, `gnome`, `hyprland`, `sway` |
 | `USBCD_ENCODER` | `auto` | Encoder backend: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
 | `USBCD_CODEC` | `auto` | Video codec: `auto` (prefers HEVC when supported), `hevc` (`h265`), `avc` (`h264`) |
-| `USBCD_QUALITY` | `low-latency` | Preset: `low-latency` (10 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |
+| `USBCD_QUALITY` | `low-latency` | Preset: `low-latency` (12 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |
 | `USBCD_RES` | *(auto)* | Stream resolution in native aspect ratio, e.g. `1856x1120`, `1600x960`, `1280x768` |
 | `USBCD_FPS` | *(panel Hz)* | Virtual output refresh rate (`30`–`120`), e.g. `120`, `90`, `60` |
 | `USBCD_BITRATE_KBPS` | *(from quality)* | Override target bitrate in kbps (`2000`–`60000`) |
@@ -186,16 +186,18 @@ USBCD_ENCODER=nvidia USBCD_CODEC=avc USBCD_BITRATE_KBPS=10000 ./run-linux.sh
 ## 8. Project Structure
 
 ```text
-host-linux/   Linux (KDE Plasma 6 / Wayland) Rust host (KWin screencast, PipeWire, GStreamer, uinput)
+host-linux/   Linux (Wayland) Rust host (KWin/GNOME/Hyprland/Sway, PipeWire, GStreamer, uinput, GTK4 GUI)
 android/      Android tablet app (Kotlin, zero third-party dependencies, low-latency MediaCodec)
 host/         Original Windows 11 Rust host (reference implementation)
 run-linux.sh  Helper script to build and launch the Linux host
+run-gui.sh    Helper script to launch the GTK4 desktop GUI + system tray
+install.sh    Install binary, icon, and desktop menu entry to ~/.local
 ```
 
 ---
 
 ## 9. Credits & License
 
-Based on the open-source [USBCD](https://github.com/samuelgoestomars2607/USBCD) project by **Samuel E. Ramirez**, extended with the Linux (KDE Plasma 6 / Wayland) host implementation (`usbcd-linux`).
+Based on the open-source [USBCD](https://github.com/samuelgoestomars2607/USBCD) project by **Samuel E. Ramirez**, extended with the Linux (Wayland) host implementation (`usbcd-linux`).
 
 Distributed as free software under the **GNU General Public License v3.0 or later ([LICENSE](LICENSE))**. See [installer/THIRD-PARTY.txt](installer/THIRD-PARTY.txt) for third-party component notices.
