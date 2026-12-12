@@ -110,15 +110,26 @@ By default (`USBCD_ENCODER=auto`), `usbcd-linux` automatically selects the faste
 
 ---
 
-## 5. Environment Variables Reference
+## 5. Configuration File, CLI Flags & Environment Variables
+
+Settings follow this precedence order: **`~/.config/usbcd-linux/config.toml` < `USBCD_*` environment variables < CLI flags**.
+
+Generate a starter config file or inspect the active settings:
+```bash
+./host-linux/target/release/usbcd-linux --init-config
+./host-linux/target/release/usbcd-linux --print-config
+./host-linux/target/release/usbcd-linux --help
+```
 
 | Variable | Default | Description & Options |
 |---|---|---|
+| `USBCD_CONFIG` | `~/.config/usbcd-linux/config.toml` | Custom TOML config file path (`--config <PATH>`) |
 | `USBCD_ENCODER` | `auto` | Encoder backend: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
 | `USBCD_CODEC` | `auto` | Video codec: `auto` (prefers HEVC when supported), `hevc` (`h265`), `avc` (`h264`) |
+| `USBCD_QUALITY` | `low-latency` | Preset: `low-latency` (10 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |
 | `USBCD_RES` | *(auto)* | Stream resolution in native aspect ratio, e.g. `1856x1120`, `1600x960`, `1280x768` |
 | `USBCD_FPS` | *(panel Hz)* | Virtual output refresh rate (`30`–`120`), e.g. `120`, `90`, `60` |
-| `USBCD_BITRATE_KBPS` | `10000` | Target video bitrate in kbps (`5000`–`10000` for lowest latency, `25000`–`35000` for sharpest text) |
+| `USBCD_BITRATE_KBPS` | *(from quality)* | Override target bitrate in kbps (`2000`–`60000`) |
 | `USBCD_STATS` | `0` | Set `1` to display live **FPS, Mbit/s, decode ms, and USB RTT** on the tablet |
 | `USBCD_AUDIO` | `0` | Set `1` to create `"USBCD Tablet Speakers"` in PipeWire and stream uncompressed PCM audio |
 | `USBCD_INPUT` | `0` | Set `1` to enable `/dev/uinput` **stylus (pressure + tilt) and multi-touch** forwarding |

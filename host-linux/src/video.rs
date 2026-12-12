@@ -1,8 +1,9 @@
+use crate::config::{EncoderPref, QualityProfile, SessionConfig};
 use crate::nal::{AccessUnit, AnnexBSplitter, Codec};
-use crate::proto::{self, StreamConfig, T_CONFIG, T_PING, VF_CONFIG, VF_KEY};
+use crate::proto::{self, StreamConfig, T_CONFIG, VF_CONFIG, VF_KEY};
 use anyhow::{Context, Result};
 use log::{debug, info};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -60,87 +61,101 @@ impl VideoEncoder {
         fps: u32,
         prefer_hevc: bool,
         decoder: Option<String>,
+        config: &SessionConfig,
     ) -> Result<Self> {
         info!("Starting KWin/PipeWire → GStreamer video pipeline ({width}x{height} @ {fps}fps, PW serial {pw_serial})...");
         proto::set_low_latency_socket(&stream);
 
         // Select encoder FIRST so StreamConfig.codec always matches the actual chosen encoder
-        // (e.g. if USBCD_ENCODER=software falls back from HEVC to x264enc AVC).
-        let encoder_pref = std::env::var("USBCD_ENCODER")
-            .unwrap_or_else(|_| "auto".to_string())
-            .to_lowercase();
-        let bitrate_kbps: u32 = std::env::var("USBCD_BITRATE_KBPS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(10_000);
-        let max_bitrate_kbps = (bitrate_kbps * 3 / 2).max(bitrate_kbps + 2000);
+        // (e.g. if encoder=software falls back from HEVC to x264enc AVC).
+        let bitrate_kbps = config.effective_bitrate_kbps();
+        let max_bitrate_kbps = (bitrate_kbps * 2).min(45_000).max(bitrate_kbps + 2000);
+        let vbv_kb = (bitrate_kbps / 4).clamp(1500, 6000);
         let cpb_kb = (bitrate_kbps / 10).clamp(500, 4000);
+        let gop = fps.clamp(60, 120);
+
+        let nv_quality = match config.quality {
+            QualityProfile::LowLatency => "preset=p1,spatial-aq=true,aq-strength=4,qp-max-i=28,qp-max-p=30",
+            QualityProfile::Balanced => "preset=p2,spatial-aq=true,aq-strength=6,qp-max-i=26,qp-max-p=28",
+            QualityProfile::Sharp => "preset=p3,spatial-aq=true,aq-strength=8,qp-max-i=24,qp-max-p=26",
+        };
+        let (lp_qpi, lp_qpp) = match config.quality {
+            QualityProfile::LowLatency => (26, 30),
+            QualityProfile::Balanced => (22, 26),
+            QualityProfile::Sharp => (18, 22),
+        };
 
         let nv_hevc_opts = format!(
-            "tune=ultra-low-latency,preset=p1,zerolatency=true,rc-mode=vbr,bitrate={bitrate_kbps},max-bitrate={max_bitrate_kbps},vbv-buffer-size={bitrate_kbps},gop-size=120,repeat-sequence-header=true,aud=false,bframes=0"
+            "tune=ultra-low-latency,{nv_quality},zerolatency=true,rc-mode=vbr,bitrate={bitrate_kbps},max-bitrate={max_bitrate_kbps},vbv-buffer-size={vbv_kb},gop-size={gop},repeat-sequence-header=true,aud=false,bframes=0"
         );
         let nv_avc_opts = format!(
-            "tune=ultra-low-latency,preset=p1,zerolatency=true,rc-mode=vbr,bitrate={bitrate_kbps},max-bitrate={max_bitrate_kbps},vbv-buffer-size={bitrate_kbps},gop-size=120,repeat-sequence-header=true,aud=false,cabac=false,bframes=0"
+            "tune=ultra-low-latency,{nv_quality},zerolatency=true,rc-mode=vbr,bitrate={bitrate_kbps},max-bitrate={max_bitrate_kbps},vbv-buffer-size={vbv_kb},gop-size={gop},repeat-sequence-header=true,aud=false,cabac=false,bframes=0"
+        );
+        let va_lp_hevc_opts = format!(
+            "rate-control=cqp,qpi={lp_qpi},qpp={lp_qpp},key-int-max={gop},target-usage=7,ref-frames=1,aud=false"
+        );
+        let va_lp_avc_opts = format!(
+            "rate-control=cqp,qpi={lp_qpi},qpp={lp_qpp},key-int-max={gop},target-usage=7,ref-frames=1,cabac=false,aud=false"
         );
         let va_intel_hevc_opts = format!(
-            "rate-control=vbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max=60,target-usage=7,b-frames=0,ref-frames=1,mbbrc=disabled,aud=false"
+            "rate-control=vbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max={gop},target-usage=7,b-frames=0,ref-frames=1,mbbrc=disabled,aud=false"
         );
         let va_intel_avc_opts = format!(
-            "rate-control=vbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max=60,target-usage=7,b-frames=0,ref-frames=1,cabac=false,mbbrc=disabled,aud=false"
+            "rate-control=vbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max={gop},target-usage=7,b-frames=0,ref-frames=1,cabac=false,mbbrc=disabled,aud=false"
         );
         let va_amd_hevc_opts = format!(
-            "rate-control=cbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max=60,b-frames=0,aud=false"
+            "rate-control=cbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max={gop},b-frames=0,aud=false"
         );
         let va_amd_avc_opts = format!(
-            "rate-control=cbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max=60,b-frames=0,cabac=false,aud=false"
+            "rate-control=cbr,bitrate={bitrate_kbps},cpb-size={cpb_kb},key-int-max={gop},b-frames=0,cabac=false,aud=false"
         );
         let x264_opts = format!(
-            "tune=zerolatency,speed-preset=ultrafast,sliced-threads=true,bitrate={bitrate_kbps},key-int-max=60,bframes=0"
+            "tune=zerolatency,speed-preset=ultrafast,sliced-threads=true,bitrate={bitrate_kbps},key-int-max={gop},bframes=0"
         );
 
         const H265_CAPS: &str = "video/x-h265,profile=main,stream-format=byte-stream,alignment=au";
         const H264_CAPS: &str = "video/x-h264,profile=constrained-baseline,stream-format=byte-stream,alignment=au";
 
         let mut candidates: Vec<(&str, &str, &str)> = Vec::new();
-        match encoder_pref.as_str() {
-            "nvidia" | "nvenc" => {
+        match config.encoder {
+            EncoderPref::Nvidia => {
                 if prefer_hevc {
                     candidates.push(("nvautogpuh265enc", nv_hevc_opts.as_str(), H265_CAPS));
                 }
                 candidates.push(("nvautogpuh264enc", nv_avc_opts.as_str(), H264_CAPS));
             }
-            "intel" => {
+            EncoderPref::Intel => {
                 if prefer_hevc {
-                    candidates.push(("vah265lpenc", "rate-control=cqp,qpi=26,qpp=30,key-int-max=60,target-usage=7,ref-frames=1,aud=false", H265_CAPS));
+                    candidates.push(("vah265lpenc", va_lp_hevc_opts.as_str(), H265_CAPS));
                     candidates.push(("vah265enc", va_intel_hevc_opts.as_str(), H265_CAPS));
                 }
                 candidates.push(("vah264enc", va_intel_avc_opts.as_str(), H264_CAPS));
-                candidates.push(("vah264lpenc", "rate-control=cqp,qpi=26,qpp=30,key-int-max=60,target-usage=7,ref-frames=1,cabac=false,aud=false", H264_CAPS));
+                candidates.push(("vah264lpenc", va_lp_avc_opts.as_str(), H264_CAPS));
             }
-            "amd" | "vaapi" => {
+            EncoderPref::Amd => {
                 if prefer_hevc {
                     candidates.push(("vah265enc", va_amd_hevc_opts.as_str(), H265_CAPS));
                 }
                 candidates.push(("vah264enc", va_amd_avc_opts.as_str(), H264_CAPS));
             }
-            "software" | "cpu" | "x264" => {
+            EncoderPref::Software => {
                 candidates.push(("x264enc", x264_opts.as_str(), H264_CAPS));
             }
-            _ => {
+            EncoderPref::Auto => {
                 if prefer_hevc {
                     candidates.push(("nvautogpuh265enc", nv_hevc_opts.as_str(), H265_CAPS));
-                    candidates.push(("vah265lpenc", "rate-control=cqp,qpi=26,qpp=30,key-int-max=60,target-usage=7,ref-frames=1,aud=false", H265_CAPS));
+                    candidates.push(("vah265lpenc", va_lp_hevc_opts.as_str(), H265_CAPS));
                     candidates.push(("vah265enc", va_amd_hevc_opts.as_str(), H265_CAPS));
                 }
                 candidates.push(("nvautogpuh264enc", nv_avc_opts.as_str(), H264_CAPS));
                 candidates.push(("vah264enc", va_amd_avc_opts.as_str(), H264_CAPS));
-                candidates.push(("vah264lpenc", "rate-control=cqp,qpi=26,qpp=30,key-int-max=60,target-usage=7,ref-frames=1,cabac=false,aud=false", H264_CAPS));
+                candidates.push(("vah264lpenc", va_lp_avc_opts.as_str(), H264_CAPS));
                 candidates.push(("x264enc", x264_opts.as_str(), H264_CAPS));
             }
         }
 
         let encoder = choose_encoder(&candidates)
-            .with_context(|| format!("No usable GStreamer encoder found for USBCD_ENCODER={encoder_pref}"))?;
+            .with_context(|| format!("No usable GStreamer encoder found for encoder={}", config.encoder))?;
         let actual_hevc = encoder.2.starts_with("video/x-h265");
         info!("Selected encoder: {} ({})", encoder.0, encoder.1);
 
@@ -162,7 +177,7 @@ impl VideoEncoder {
         let (converter, tail) = if is_nv && has_vapostproc {
             let upload = if has_cudaupload { " ! cudaupload" } else { "" };
             (
-                format!("! vapostproc scale-method=fast qos=false ! video/x-raw,format=NV12{upload}"),
+                format!("! vapostproc scale-method=fast qos=false ! video/x-raw,format=NV12,colorimetry=bt709{upload}"),
                 format!("! {}", encoder.2),
             )
         } else if is_nv {
@@ -192,7 +207,8 @@ impl VideoEncoder {
             .stderr(Stdio::piped())
             .spawn()
             .context("Failed to spawn GStreamer PipeWire capture pipeline")?;
-        let mut stdout = child.stdout.take().expect("GStreamer stdout");
+        let stdout = child.stdout.take().expect("GStreamer stdout");
+        let mut stdout = BufReader::with_capacity(256 * 1024, stdout);
         let mut stderr = child.stderr.take().expect("GStreamer stderr");
         let running = Arc::new(AtomicBool::new(true));
 
@@ -209,19 +225,28 @@ impl VideoEncoder {
         let thread_handle = thread::Builder::new()
             .name("usbcd-video-sender".into())
             .spawn(move || {
+                struct RunningGuard(Arc<AtomicBool>);
+                impl Drop for RunningGuard {
+                    fn drop(&mut self) {
+                        self.0.store(false, Ordering::Relaxed);
+                    }
+                }
+                let _guard = RunningGuard(send_running.clone());
+
                 const GDP_HEADER_LEN: usize = 62;
                 const GDP_PAYLOAD_BUFFER: u16 = 1;
                 const MAX_GDP_PAYLOAD: usize = 16 << 20;
 
-                let mut splitter = AnnexBSplitter::new(nal_codec);
+                let splitter = AnnexBSplitter::new(nal_codec);
                 let mut gdp_hdr = [0u8; GDP_HEADER_LEN];
                 let mut payload_buf = vec![0u8; 256 * 1024];
                 let mut send_buf = Vec::with_capacity(256 * 1024);
-                let mut frames: Vec<AccessUnit> = Vec::with_capacity(4);
+                let mut au = AccessUnit::default();
                 let start_time = Instant::now();
                 let mut last_log = Instant::now();
                 let mut last_ping = Instant::now();
                 let mut sent = 0u32;
+                let mut sent_bytes = 0u64;
                 while send_running.load(Ordering::Relaxed) {
                     if let Err(e) = stdout.read_exact(&mut gdp_hdr) {
                         if e.kind() != std::io::ErrorKind::UnexpectedEof {
@@ -248,39 +273,45 @@ impl VideoEncoder {
 
                     if last_ping.elapsed() >= Duration::from_secs(1) {
                         last_ping = Instant::now();
-                        let mut ping = [0u8; 12];
-                        ping[..8].copy_from_slice(&clock_ns().to_be_bytes());
-                        ping[8..12].copy_from_slice(&LAST_RTT_US.load(Ordering::Relaxed).to_be_bytes());
-                        if proto::write_frame(&mut stream, T_PING, &ping).is_err() {
+                        if proto::write_ping(&mut stream, clock_ns(), LAST_RTT_US.load(Ordering::Relaxed)).is_err() {
                             return;
                         }
                     }
 
-                    frames.clear();
-                    splitter.push(&payload_buf[..payload_len], &mut frames);
-                    splitter.flush_pending(&mut frames);
-                    for au in frames.drain(..) {
-                        let pts = start_time.elapsed().as_micros() as u64;
-                        send_buf.clear();
-                        if !au.config.is_empty() {
-                            proto::append_video_packet(&mut send_buf, VF_CONFIG, pts, &au.config);
-                        }
-                        let flags = if au.key { VF_KEY } else { 0 };
-                        proto::append_video_packet(&mut send_buf, flags, pts, &au.data);
-                        if stream.write_all(&send_buf).is_err() {
-                            return;
-                        }
-                        sent += 1;
-                        if last_log.elapsed() >= Duration::from_secs(3) {
-                            info!("Video: {:.1} fps", sent as f64 / last_log.elapsed().as_secs_f64());
-                            sent = 0;
-                            last_log = Instant::now();
-                        }
+                    if !splitter.parse_au(&payload_buf[..payload_len], &mut au) {
+                        continue;
+                    }
+                    let pts = start_time.elapsed().as_micros() as u64;
+                    send_buf.clear();
+                    if !au.config.is_empty() {
+                        proto::append_video_packet(&mut send_buf, VF_CONFIG, pts, &au.config);
+                    }
+                    let flags = if au.key { VF_KEY } else { 0 };
+                    proto::append_video_packet(&mut send_buf, flags, pts, &au.data);
+                    if stream.write_all(&send_buf).is_err() {
+                        return;
+                    }
+                    sent += 1;
+                    sent_bytes += send_buf.len() as u64;
+                    let elapsed = last_log.elapsed();
+                    if elapsed >= Duration::from_secs(3) {
+                        let secs = elapsed.as_secs_f64();
+                        let fps_now = sent as f64 / secs;
+                        let mbps = (sent_bytes as f64 * 8.0) / (secs * 1_000_000.0);
+                        let rtt_ms = LAST_RTT_US.load(Ordering::Relaxed) as f64 / 1000.0;
+                        info!("Video: {fps_now:.1} fps | {mbps:.1} Mbps | RTT {rtt_ms:.1} ms");
+                        sent = 0;
+                        sent_bytes = 0;
+                        last_log = Instant::now();
                     }
                 }
             })?;
 
         Ok(Self { child, running, thread_handle: Some(thread_handle) })
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Relaxed)
     }
 }
 

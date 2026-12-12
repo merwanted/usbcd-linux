@@ -16,22 +16,25 @@ extern "C" {
     ) -> i32;
 }
 
-/// Disable delayed ACKs (`TCP_QUICKACK`), Nagle (`TCP_NODELAY`), and bufferbloat (`SO_SNDBUF`)
-/// so frames never queue up inside kernel TCP buffers.
+/// Disable delayed ACKs (`TCP_QUICKACK`), Nagle (`TCP_NODELAY`), bufferbloat (`SO_SNDBUF`/`SO_RCVBUF`),
+/// and stalled USB/ADB connections (`TCP_USER_TIMEOUT`).
 pub fn set_low_latency_socket(sock: &TcpStream) {
     let _ = sock.set_nodelay(true);
     enable_quickack(sock);
     const SOL_SOCKET: i32 = 1;
     const SO_SNDBUF: i32 = 7;
+    const SO_RCVBUF: i32 = 8;
+    const IPPROTO_TCP: i32 = 6;
+    const TCP_USER_TIMEOUT: i32 = 18;
     let sndbuf: i32 = 131_072;
+    let rcvbuf: i32 = 65_536;
+    let user_timeout_ms: i32 = 5_000;
+    let fd = sock.as_raw_fd();
+    let len = core::mem::size_of::<i32>() as u32;
     unsafe {
-        let _ = setsockopt(
-            sock.as_raw_fd(),
-            SOL_SOCKET,
-            SO_SNDBUF,
-            (&sndbuf as *const i32).cast(),
-            core::mem::size_of::<i32>() as u32,
-        );
+        let _ = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (&sndbuf as *const i32).cast(), len);
+        let _ = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (&rcvbuf as *const i32).cast(), len);
+        let _ = setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, (&user_timeout_ms as *const i32).cast(), len);
     }
 }
 
@@ -83,6 +86,15 @@ pub fn write_frame(w: &mut impl Write, t: u8, payload: &[u8]) -> io::Result<()> 
     v.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     v.extend_from_slice(payload);
     w.write_all(&v)
+}
+
+pub fn write_ping(w: &mut impl Write, ts_ns: u64, rtt_us: u32) -> io::Result<()> {
+    let mut pkt = [0u8; 17];
+    pkt[0] = T_PING;
+    pkt[1..5].copy_from_slice(&12u32.to_be_bytes());
+    pkt[5..13].copy_from_slice(&ts_ns.to_be_bytes());
+    pkt[13..17].copy_from_slice(&rtt_us.to_be_bytes());
+    w.write_all(&pkt)
 }
 
 pub fn append_video_packet(buf: &mut Vec<u8>, flags: u8, pts_us: u64, data: &[u8]) {

@@ -86,20 +86,20 @@ impl Adb {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn force_stop(&self, serial: &str) {
         let _ = self.on(serial, &["shell", "am", "force-stop", "de.samuel.usbcd"]);
     }
 
     pub fn start_app(&self, serial: &str, token_hex: &str) -> Result<()> {
         info!("Starting USBCD app on tablet (via .Connect)...");
-        self.force_stop(serial);
-        std::thread::sleep(std::time::Duration::from_millis(500));
         self.on(
             serial,
             &[
                 "shell",
                 "am",
                 "start",
+                "-S",
                 "-n",
                 "de.samuel.usbcd/.Connect",
                 "--es",

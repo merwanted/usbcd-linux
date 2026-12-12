@@ -111,15 +111,26 @@ Betik `host-linux` uygulamasını `release` profilinde (LTO aktif) derler, table
 
 ---
 
-## 5. Tüm Ortam Değişkenleri
+## 5. Yapılandırma Dosyası, CLI Parametreleri ve Ortam Değişkenleri
+
+Ayarlar şu öncelik sırasıyla uygulanır: **`~/.config/usbcd-linux/config.toml` < `USBCD_*` ortam değişkenleri < CLI bayrakları**.
+
+Başlangıç yapılandırma dosyası oluşturmak veya etkin ayarları görmek için:
+```bash
+./host-linux/target/release/usbcd-linux --init-config
+./host-linux/target/release/usbcd-linux --print-config
+./host-linux/target/release/usbcd-linux --help
+```
 
 | Değişken | Varsayılan | Açıklama ve Seçenekler |
 |---|---|---|
+| `USBCD_CONFIG` | `~/.config/usbcd-linux/config.toml` | Özel TOML yapılandırma dosyası yolu (`--config <YOL>`) |
 | `USBCD_ENCODER` | `auto` | Kodlayıcı seçimi: `auto`, `nvidia` (`nvenc`), `intel`, `amd` (`vaapi`), `software` (`cpu`) |
 | `USBCD_CODEC` | `auto` | Video kodeği: `auto` (destekleniyorsa HEVC seçer), `hevc` (`h265`), `avc` (`h264`) |
+| `USBCD_QUALITY` | `low-latency` | Kalite/gecikme profili: `low-latency` (10 Mbps), `balanced` (16 Mbps + Spatial AQ), `sharp` (24 Mbps + Spatial AQ) |
 | `USBCD_RES` | *(otomatik)* | Çözünürlük (tabletin doğal en-boy oranında seçilir). Örn: `1856x1120`, `1600x960`, `1280x768` |
 | `USBCD_FPS` | *(panel Hz)* | Sanal ekran yenileme hızı (`30`–`120`). Örn: `120`, `90`, `60` |
-| `USBCD_BITRATE_KBPS` | `10000` | Hedef video veri hızı (kbps). En düşük gecikme için `5000`–`10000`, ekstra keskin metinler için `25000`–`35000` |
+| `USBCD_BITRATE_KBPS` | *(profile göre)* | Hedef video veri hızını elle belirle (kbps, `2000`–`60000`) |
 | `USBCD_STATS` | `0` | `1` yapıldığında tabletin sol üst köşesinde canlı **FPS, Mbit/s, decode ms ve USB ms** göstergesini açar |
 | `USBCD_AUDIO` | `0` | `1` yapıldığında PipeWire üzerinde **"USBCD Tablet Speakers"** sanal hoparlörünü oluşturur |
 | `USBCD_INPUT` | `0` | `1` yapıldığında `/dev/uinput` üzerinden **dokunmatik ekran + basınç/eğim destekli kalem** girişini açar |

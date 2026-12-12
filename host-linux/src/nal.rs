@@ -21,6 +21,14 @@ pub struct AccessUnit {
     pub key: bool,
 }
 
+impl AccessUnit {
+    pub fn clear(&mut self) {
+        self.config.clear();
+        self.data.clear();
+        self.key = false;
+    }
+}
+
 const START: [u8; 4] = [0, 0, 0, 1];
 
 struct NalInfo {
@@ -78,11 +86,45 @@ fn find_start(buf: &[u8], from: usize) -> Option<(usize, usize)> {
 
 pub struct AnnexBSplitter {
     codec: Codec,
+    #[allow(dead_code)]
     buf: Vec<u8>,
+    #[allow(dead_code)]
     sc_len: usize,
+    #[allow(dead_code)]
     header_done: bool,
+    #[allow(dead_code)]
     cur: AccessUnit,
+    #[allow(dead_code)]
     cur_has_vcl: bool,
+}
+
+fn append_nal_to_au(codec: Codec, nal: &[u8], out: &mut AccessUnit) -> bool {
+    let mut end = nal.len();
+    while end > 0 && nal[end - 1] == 0 {
+        end -= 1;
+    }
+    let nal = &nal[..end];
+    if nal.is_empty() {
+        return false;
+    }
+    let info = classify(codec, nal);
+    if info.param_set {
+        let patched = match codec {
+            Codec::Avc if (nal[0] & 0x1f) == 7 => patch_avc_sps(nal),
+            Codec::Hevc if ((nal[0] >> 1) & 0x3f) == 33 => patch_hevc_sps(nal),
+            _ => None,
+        };
+        let bytes = patched.as_deref().unwrap_or(nal);
+        out.config.extend_from_slice(&START);
+        out.config.extend_from_slice(bytes);
+    } else {
+        out.data.extend_from_slice(&START);
+        out.data.extend_from_slice(nal);
+    }
+    if info.vcl && info.key {
+        out.key = true;
+    }
+    info.vcl
 }
 
 impl AnnexBSplitter {
@@ -97,6 +139,35 @@ impl AnnexBSplitter {
         }
     }
 
+    /// Parse a single aligned Access Unit in place without draining or allocating per-NAL Vecs.
+    /// Returns `true` if `out` contains at least one VCL NAL.
+    pub fn parse_au(&self, bytes: &[u8], out: &mut AccessUnit) -> bool {
+        out.clear();
+        let Some((mut pos, mut sc_len)) = find_start(bytes, 0) else {
+            return false;
+        };
+        let mut has_vcl = false;
+        loop {
+            let nal_start = pos + sc_len;
+            if nal_start >= bytes.len() {
+                break;
+            }
+            match find_start(bytes, nal_start) {
+                Some((next_pos, next_len)) => {
+                    has_vcl |= append_nal_to_au(self.codec, &bytes[nal_start..next_pos], out);
+                    pos = next_pos;
+                    sc_len = next_len;
+                }
+                None => {
+                    has_vcl |= append_nal_to_au(self.codec, &bytes[nal_start..], out);
+                    break;
+                }
+            }
+        }
+        has_vcl
+    }
+
+    #[allow(dead_code)]
     pub fn push(&mut self, bytes: &[u8], out: &mut Vec<AccessUnit>) {
         self.buf.extend_from_slice(bytes);
         if self.sc_len == 0 {
@@ -145,6 +216,7 @@ impl AnnexBSplitter {
         }
     }
 
+    #[allow(dead_code)]
     pub fn flush_pending(&mut self, out: &mut Vec<AccessUnit>) {
         if self.sc_len > 0 && self.buf.len() > self.sc_len {
             let nal = self.buf[self.sc_len..].to_vec();
@@ -170,34 +242,10 @@ impl AnnexBSplitter {
         }
     }
 
+    #[allow(dead_code)]
     fn append_nal(&mut self, nal: &[u8]) {
-        let mut end = nal.len();
-        while end > 0 && nal[end - 1] == 0 {
-            end -= 1;
-        }
-        let nal = &nal[..end];
-        if nal.is_empty() {
-            return;
-        }
-        let info = classify(self.codec, nal);
-        if info.param_set {
-            let patched = match self.codec {
-                Codec::Avc if (nal[0] & 0x1f) == 7 => patch_avc_sps(nal),
-                Codec::Hevc if ((nal[0] >> 1) & 0x3f) == 33 => patch_hevc_sps(nal),
-                _ => None,
-            };
-            let bytes = patched.as_deref().unwrap_or(nal);
-            self.cur.config.extend_from_slice(&START);
-            self.cur.config.extend_from_slice(bytes);
-        } else {
-            self.cur.data.extend_from_slice(&START);
-            self.cur.data.extend_from_slice(nal);
-        }
-        if info.vcl {
+        if append_nal_to_au(self.codec, nal, &mut self.cur) {
             self.cur_has_vcl = true;
-            if info.key {
-                self.cur.key = true;
-            }
         }
     }
 }
@@ -561,5 +609,53 @@ mod tests {
         let patched = patch_avc_sps(&raw).expect("should patch NVENC poc_type=2 SPS");
         let repatched = patch_avc_sps(&patched).expect("idempotent re-patch");
         assert_eq!(patched, repatched);
+    }
+
+    #[test]
+    fn parse_au_matches_push_and_reuses_capacity() {
+        let mut avc_au = Vec::new();
+        avc_au.extend_from_slice(&[0, 0, 0, 1]);
+        avc_au.extend_from_slice(&[
+            0x67, 0x42, 0xc0, 0x33, 0x95, 0x90, 0x06, 0x40, 0x79, 0xb0, 0x16, 0xa0, 0x20, 0x20,
+            0x28, 0x00, 0x00, 0x1f, 0x40, 0x00, 0x1d, 0x4c, 0x04, 0x20,
+        ]);
+        avc_au.extend_from_slice(&[0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80]);
+        avc_au.extend_from_slice(&[0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0x00]);
+
+        let mut splitter = AnnexBSplitter::new(Codec::Avc);
+        let mut pushed = Vec::new();
+        splitter.push(&avc_au, &mut pushed);
+        splitter.flush_pending(&mut pushed);
+        assert_eq!(pushed.len(), 1);
+
+        let mut parsed = AccessUnit::default();
+        assert!(splitter.parse_au(&avc_au, &mut parsed));
+        assert_eq!(parsed.config, pushed[0].config);
+        assert_eq!(parsed.data, pushed[0].data);
+        assert_eq!(parsed.key, pushed[0].key);
+
+        let hevc_au = [
+            0, 0, 0, 1, 0x40, 0x01, 0x0c, 0x01,
+            0, 0, 0, 1, 0x42, 0x01, 0x01, 0x01, 0x60, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00,
+            0x03, 0x00, 0x00, 0x03, 0x00, 0x7b, 0xa0, 0x03, 0xc0, 0x80, 0x11, 0x07, 0xcb, 0xb2,
+            0xe4, 0x91, 0xb6, 0xaf, 0xfc, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x03, 0x00,
+            0x04, 0x00, 0x00, 0x03, 0x00, 0xf0, 0x20,
+            0, 0, 0, 1, 0x44, 0x01, 0xc1, 0x72,
+            0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x08,
+        ];
+        let mut hevc_splitter = AnnexBSplitter::new(Codec::Hevc);
+        let mut hevc_pushed = Vec::new();
+        hevc_splitter.push(&hevc_au, &mut hevc_pushed);
+        hevc_splitter.flush_pending(&mut hevc_pushed);
+        assert_eq!(hevc_pushed.len(), 1);
+
+        let cap_before = parsed.data.capacity().max(128);
+        parsed.data.reserve(cap_before);
+        let ptr_cap = parsed.data.capacity();
+        assert!(hevc_splitter.parse_au(&hevc_au, &mut parsed));
+        assert_eq!(parsed.config, hevc_pushed[0].config);
+        assert_eq!(parsed.data, hevc_pushed[0].data);
+        assert_eq!(parsed.key, hevc_pushed[0].key);
+        assert!(parsed.data.capacity() >= ptr_cap);
     }
 }

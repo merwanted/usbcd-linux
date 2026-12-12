@@ -1,6 +1,7 @@
 use crate::adb::Adb;
 use crate::audio::AudioSession;
 use crate::auth;
+use crate::config::{CodecPref, SessionConfig};
 use crate::display::VirtualDisplay;
 use crate::input::InputManager;
 use crate::proto::{self, Hello, T_HELLO, T_INPUT, T_KEY_REQUEST, T_PING, T_PONG, T_SETTINGS};
@@ -16,32 +17,26 @@ use std::time::{Duration, Instant};
 pub struct Session {
     pub adb: Adb,
     pub serial: String,
-    pub video_port: u16,
-    pub audio_port: u16,
+    pub config: SessionConfig,
 }
 
 impl Session {
-    pub fn new(serial: String) -> Self {
+    pub fn new(serial: String, config: SessionConfig) -> Self {
         Self {
             adb: Adb::new(),
             serial,
-            video_port: 27183,
-            audio_port: 27184,
+            config,
         }
     }
 
     pub fn run(&self, term: Arc<AtomicBool>) -> Result<()> {
-        let enable_audio = std::env::var("USBCD_AUDIO")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
-        let enable_input = std::env::var("USBCD_INPUT")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+        let enable_audio = self.config.audio;
+        let enable_input = self.config.input;
 
         info!("Setting up ADB port forwarding for {}...", self.serial);
-        self.adb.forward(&self.serial, self.video_port)?;
+        self.adb.forward(&self.serial, self.config.video_port)?;
         if enable_audio {
-            self.adb.forward(&self.serial, self.audio_port)?;
+            self.adb.forward(&self.serial, self.config.audio_port)?;
         }
 
         // Ensure app is installed
@@ -82,7 +77,7 @@ impl Session {
         self.adb.start_app(&self.serial, &token_hex)?;
 
         // Connect and perform handshake on Video port
-        info!("Connecting to USBCD video channel (127.0.0.1:{})...", self.video_port);
+        info!("Connecting to USBCD video channel (127.0.0.1:{})...", self.config.video_port);
         let mut video_sock = self.wait_connect_video(&term)?;
 
         // Read HELLO packet from tablet
@@ -100,16 +95,15 @@ impl Session {
             hello.name, hello.model, hello.width, hello.height, hello.refresh
         );
 
-        let codec_override = std::env::var("USBCD_CODEC").ok().map(|s| s.to_lowercase());
         let host_has_hevc = crate::video::has_hevc_encoder();
         let tablet_has_hevc = hello
             .modes
             .iter()
             .any(|m| m.codec == "hevc" && m.hw && m.fps >= 50.0);
-        let prefer_hevc = match codec_override.as_deref() {
-            Some("avc") | Some("h264") => false,
-            Some("hevc") | Some("h265") => host_has_hevc,
-            _ => host_has_hevc && tablet_has_hevc,
+        let prefer_hevc = match self.config.codec {
+            CodecPref::Avc => false,
+            CodecPref::Hevc => host_has_hevc,
+            CodecPref::Auto => host_has_hevc && tablet_has_hevc,
         };
         let target_codec = if prefer_hevc { "hevc" } else { "avc" };
 
@@ -128,32 +122,21 @@ impl Session {
 
         let (stream_width, stream_height, stream_fps, decoder) = if let Some(m) = best_mode {
             let panel_hz = (hello.refresh.round() as u32).clamp(60, 120);
-            let requested_fps = std::env::var("USBCD_FPS")
-                .ok()
-                .and_then(|v| v.parse::<u32>().ok())
-                .map(|v| v.clamp(30, 120))
-                .unwrap_or_else(|| {
-                    // Snap to tablet native 120/90/60 Hz when hardware decoding is active
-                    if panel_hz >= 115 {
-                        120
-                    } else if panel_hz >= 88 {
-                        90
-                    } else {
-                        60
-                    }
-                });
+            let requested_fps = self.config.fps.map(|v| v.clamp(30, 120)).unwrap_or_else(|| {
+                // Snap to tablet native 120/90/60 Hz when hardware decoding is active
+                if panel_hz >= 115 {
+                    120
+                } else if panel_hz >= 88 {
+                    90
+                } else {
+                    60
+                }
+            });
             // Use full native-aspect hardware decoder resolution (e.g. 1856x1120) since decode
             // latency on Qualcomm is independent of resolution up to the 1080p tier.
             let max_w = (m.width / 16 * 16).max(640);
             let max_h = (m.height / 16 * 16).max(360);
-            let (w, h) = std::env::var("USBCD_RES")
-                .ok()
-                .and_then(|s| {
-                    let (ws, hs) = s.split_once('x')?;
-                    Some((ws.parse::<u32>().ok()? / 16 * 16, hs.parse::<u32>().ok()? / 16 * 16))
-                })
-                .filter(|&(w, h)| w >= 640 && h >= 360)
-                .unwrap_or((max_w, max_h));
+            let (w, h) = self.config.parsed_resolution().unwrap_or((max_w, max_h));
             (w, h, requested_fps, Some(m.decoder.clone()))
         } else {
             (1600u32, 960u32, 60u32, None)
@@ -177,22 +160,19 @@ impl Session {
             .context("Failed to create KWin virtual output")?;
 
         // Send initial tablet settings before starting the video writer thread.
-        let show_stats = std::env::var("USBCD_STATS")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
         let settings = serde_json::json!({
-            "brightness": 1.0,
+            "brightness": self.config.brightness,
             "input": enable_input,
-            "stats": show_stats,
-            "dnd": false,
-            "volume_keys": false,
+            "stats": self.config.stats,
+            "dnd": self.config.dnd,
+            "volume_keys": self.config.volume_keys,
         });
         let _ = proto::write_frame(&mut video_sock, T_SETTINGS, settings.to_string().as_bytes());
 
         // GStreamer's pipewiresrc handles the DMA-BUF modifier negotiation natively,
         // so we pass the object serial and let it connect to the KWin stream.
         let video_sock_clone = video_sock.try_clone().context("Failed to clone video socket")?;
-        let _encoder = VideoEncoder::start(
+        let encoder = VideoEncoder::start(
             video_sock_clone,
             display.output_serial()?,
             stream_width,
@@ -200,6 +180,7 @@ impl Session {
             stream_fps,
             prefer_hevc,
             decoder,
+            &self.config,
         )
         .context("Failed to start video encoder")?;
 
@@ -242,6 +223,10 @@ impl Session {
         let mut pkt_buf = Vec::with_capacity(256);
 
         while !term.load(Ordering::Relaxed) {
+            if !encoder.is_running() {
+                warn!("Video encoder stopped unexpectedly; ending session to reconnect...");
+                break;
+            }
             proto::enable_quickack(&video_sock);
             match proto::read_frame_into(&mut video_sock, &mut pkt_buf, 65536) {
                 Ok(T_INPUT) => {
@@ -270,9 +255,9 @@ impl Session {
         }
 
         info!("Session finishing, cleaning up...");
-        let _ = self.adb.remove_forward(&self.serial, self.video_port);
+        let _ = self.adb.remove_forward(&self.serial, self.config.video_port);
         if enable_audio {
-            let _ = self.adb.remove_forward(&self.serial, self.audio_port);
+            let _ = self.adb.remove_forward(&self.serial, self.config.audio_port);
         }
         Ok(())
     }
@@ -280,7 +265,7 @@ impl Session {
     fn wait_connect_video(&self, term: &Arc<AtomicBool>) -> Result<TcpStream> {
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline && !term.load(Ordering::Relaxed) {
-            if let Ok(mut sock) = TcpStream::connect(("127.0.0.1", self.video_port)) {
+            if let Ok(mut sock) = TcpStream::connect(("127.0.0.1", self.config.video_port)) {
                 proto::set_low_latency_socket(&sock);
                 let _ = sock.set_read_timeout(Some(Duration::from_secs(4)));
                 let _ = sock.set_write_timeout(Some(Duration::from_secs(4)));
@@ -294,13 +279,13 @@ impl Session {
                     }
                 }
             }
-            sleep(Duration::from_millis(300));
+            sleep(Duration::from_millis(100));
         }
         bail!("Timed out waiting for tablet app connection");
     }
 
     fn connect_audio(&self) -> Result<AudioSession> {
-        let mut sock = TcpStream::connect(("127.0.0.1", self.audio_port))
+        let mut sock = TcpStream::connect(("127.0.0.1", self.config.audio_port))
             .context("Failed to connect to audio port")?;
         proto::set_low_latency_socket(&sock);
         let _ = sock.set_read_timeout(Some(Duration::from_secs(4)));
