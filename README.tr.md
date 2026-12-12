@@ -86,6 +86,13 @@ cd usbcd-linux
 
 Betik `host-linux` uygulamasını `release` profilinde (LTO aktif) derler, tableti ADB üzerinden bulur, `Virtual-USBCD` ekranını ana monitörünüzün **sağına** yerleştirir ve akışı başlatır. Kapatmak için terminalde `Ctrl+C` tuşlarına basın; sanal monitör ve port yönlendirmeleri otomatik temizlenir.
 
+### Başlat Menüsüne Kurulum
+`usbcd-linux` ikili dosyasını `~/.local/bin` içine ve **USBCD Linux** kısayolunu uygulama menüsüne kurmak için:
+```bash
+./install.sh            # İkili dosya, logo ve masaüstü kısayolunu kurar
+./install.sh --uninstall
+```
+
 ---
 
 ## 4. Ekran Kartlarına (GPU) Göre Ayarlar ve Komutlar

@@ -86,6 +86,13 @@ cd usbcd-linux
 
 `run-linux.sh` compiles `host-linux` in optimized LTO `release` mode, detects your tablet over ADB, attaches `Virtual-USBCD` to the **right** of your main display, and starts streaming. Press `Ctrl+C` to exit cleanly; the virtual monitor and port forwards are removed automatically.
 
+### Desktop Menu Installation
+To install `usbcd-linux` to `~/.local/bin` and add **USBCD Linux** to your application launcher menu (KDE Plasma / GNOME / etc.):
+```bash
+./install.sh            # Install binary, icon, and desktop entry
+./install.sh --uninstall
+```
+
 ---
 
 ## 4. GPU-Specific Settings & Commands (`USBCD_ENCODER`)
